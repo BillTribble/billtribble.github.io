@@ -3350,9 +3350,9 @@
   // --------------------------------------------------------------------------
   var SANGHA_PLATFORM_META = [
     { key: "macos", label: "macOS", icon: "laptop_mac" },
-    { key: "ableton", label: "Ableton / DAW", icon: "tune" },
     { key: "windows", label: "Windows", icon: "desktop_windows" },
-    { key: "ios", label: "iOS / iPad", icon: "tablet_mac" },
+    { key: "ios", label: "iOS", icon: "phone_iphone" },
+    { key: "android", label: "Android", icon: "phone_android" },
     { key: "unspecified", label: "Not specified", icon: "more_horiz" }
   ];
   var copyBccTimer = null;
@@ -3474,8 +3474,8 @@
         platItems,
         platDenominator,
         isWindowScope
-          ? "No setup selections in " + winInfo.label.toLowerCase() + "."
-          : "No setup selections recorded yet."
+          ? "No platform selections in " + winInfo.label.toLowerCase() + "."
+          : "No platform selections recorded yet."
       );
     }
 
@@ -3564,8 +3564,8 @@
 
       var pill = document.createElement("span");
       var hasPlat = Boolean(item && item.platform);
-      pill.className = hasPlat ? "sangha-setup-pill" : "sangha-setup-pill is-unspecified";
-      pill.textContent = hasPlat ? formatSanghaPlatformLabel(item.platform) : "No setup chosen";
+      pill.className = hasPlat ? "sangha-platform-pill" : "sangha-platform-pill is-unspecified";
+      pill.textContent = hasPlat ? formatSanghaPlatformLabel(item.platform) : "No platform chosen";
       right.appendChild(pill);
 
       row.appendChild(left);
@@ -3631,7 +3631,7 @@
               in_window: String((s && s.created_at) || "") >= sinceIso
             });
           });
-          var winByPlat = { macos: 0, windows: 0, ios: 0, ableton: 0, unspecified: 0 };
+          var winByPlat = { macos: 0, windows: 0, ios: 0, android: 0, unspecified: 0 };
           var winCnt = 0;
           if (snapAuth) {
             mappedSignups.forEach(function (s) {
@@ -3749,7 +3749,7 @@
     var rows = getFilteredSanghaSignups(state.lastSanghaWaitlist);
     if (rows.length === 0) return;
 
-    var lines = ["email,setup,country,created_at,audience"];
+    var lines = ["email,platform,country,created_at,audience"];
     rows.forEach(function (r) {
       lines.push(
         [

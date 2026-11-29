@@ -39,6 +39,44 @@ RANGES = [
 # Strictly <= 2 req/s against GoatCounter's 4 req/s sliding window
 MIN_REQUEST_INTERVAL_SEC = 0.60
 TOKEN_WRAP_DOMAIN = "bt-stats-snapshot-wrap-v1:"
+SANGHA_PLATFORM_LABELS = {
+    "macos": "macOS",
+    "windows": "Windows",
+    "ios": "iOS",
+    "android": "Android",
+}
+
+
+def normalize_sangha_platform_counts(raw_counts: object) -> dict[str, int]:
+    src = raw_counts if isinstance(raw_counts, dict) else {}
+    out = {k: 0 for k in (*SANGHA_PLATFORM_LABELS.keys(), "unspecified")}
+    for raw_key, raw_val in src.items():
+        key = str(raw_key or "").strip().lower()
+        cnt = max(0, int(raw_val or 0))
+        if key in SANGHA_PLATFORM_LABELS:
+            out[key] += cnt
+        else:
+            out["unspecified"] += cnt
+    return out
+
+
+def normalize_sangha_signups(raw_signups: object) -> list[dict]:
+    if not isinstance(raw_signups, list):
+        return []
+    out: list[dict] = []
+    for item in raw_signups:
+        if not isinstance(item, dict):
+            continue
+        row = dict(item)
+        plat = str(row.get("platform") or "").strip().lower()
+        if plat in SANGHA_PLATFORM_LABELS:
+            row["platform"] = plat
+            row["platform_label"] = SANGHA_PLATFORM_LABELS[plat]
+        else:
+            row["platform"] = None
+            row["platform_label"] = None
+        out.append(row)
+    return out
 
 
 class PacedGoatCounterClient:
@@ -291,7 +329,9 @@ def main() -> int:
                                 if isinstance(r_parsed, dict) and r_parsed.get("ok"):
                                     by_range[wl_range] = {
                                         "window_count": int(r_parsed.get("window_count") or 0),
-                                        "window_by_platform": r_parsed.get("window_by_platform") or {},
+                                        "window_by_platform": normalize_sangha_platform_counts(
+                                            r_parsed.get("window_by_platform")
+                                        ),
                                     }
                             except Exception:
                                 pass
@@ -302,9 +342,11 @@ def main() -> int:
                         "range": "all",
                         "total": int(sw_parsed.get("total") or 0),
                         "window_count": int(sw_parsed.get("window_count") or 0),
-                        "by_platform": sw_parsed.get("by_platform") or {},
-                        "window_by_platform": sw_parsed.get("window_by_platform") or {},
-                        "signups": sw_parsed.get("signups") if is_auth and isinstance(sw_parsed.get("signups"), list) else [],
+                        "by_platform": normalize_sangha_platform_counts(sw_parsed.get("by_platform")),
+                        "window_by_platform": normalize_sangha_platform_counts(
+                            sw_parsed.get("window_by_platform")
+                        ),
+                        "signups": normalize_sangha_signups(sw_parsed.get("signups")) if is_auth else [],
                         "by_range": by_range,
                     }
                     if aud_key == "owner":
