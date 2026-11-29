@@ -115,6 +115,17 @@
   var catalogGeometryCache = null;
   var catalogGeometryPromise = null;
   var popmapScreenNodes = [];
+  var POPMAP_MIN_ZOOM = 1;
+  var POPMAP_MAX_ZOOM = 10;
+  var POPMAP_DRAG_THRESHOLD_PX = 4;
+  var popmapCam = {
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    stageW: 0,
+    stageH: 0,
+    tweenRaf: 0
+  };
 
   // --------------------------------------------------------------------------
   // Theme Controller (Must initialize in 'auto' mode per BillSkill Pillar 2.5)
@@ -2536,7 +2547,7 @@
           : "Hover or tap any node on the constellation to inspect";
       } else {
         nameEl.textContent = "Hover or tap any glowing node to inspect track popularity";
-        subEl.textContent = activeCount + " active " + (activeCount === 1 ? "track" : "tracks") + " across " + geomCount + " catalog coordinates";
+        subEl.textContent = activeCount + " active " + (activeCount === 1 ? "track" : "tracks") + " across " + geomCount + " catalog coordinates · Scroll or pinch to zoom";
       }
       openEl.hidden = true;
       return;
@@ -2621,10 +2632,152 @@
     ctx.closePath();
   }
 
+  function isPopmapTransformed() {
+    return Math.abs(popmapCam.zoom - 1) > 0.01 || Math.hypot(popmapCam.panX, popmapCam.panY) > 2;
+  }
+
+  function stopPopmapTween() {
+    if (popmapCam.tweenRaf) {
+      cancelAnimationFrame(popmapCam.tweenRaf);
+      popmapCam.tweenRaf = 0;
+    }
+  }
+
+  function clampPopmapValues(z, px, py, cssW, cssH) {
+    var w = Math.max(1, cssW || popmapCam.stageW || 800);
+    var h = Math.max(1, cssH || popmapCam.stageH || 356);
+    var cz = Math.max(POPMAP_MIN_ZOOM, Math.min(POPMAP_MAX_ZOOM, Number.isFinite(z) ? z : 1));
+    var scaledW = w * cz;
+    var scaledH = h * cz;
+    var keepX = w * 0.32;
+    var keepY = h * 0.32;
+    var minX = keepX - scaledW;
+    var maxX = w - keepX;
+    var minY = keepY - scaledH;
+    var maxY = h - keepY;
+    return {
+      zoom: cz,
+      panX: Math.max(minX, Math.min(maxX, Number.isFinite(px) ? px : 0)),
+      panY: Math.max(minY, Math.min(maxY, Number.isFinite(py) ? py : 0))
+    };
+  }
+
+  function clampPopmapCamera(cssW, cssH) {
+    var clamped = clampPopmapValues(popmapCam.zoom, popmapCam.panX, popmapCam.panY, cssW, cssH);
+    popmapCam.zoom = clamped.zoom;
+    popmapCam.panX = clamped.panX;
+    popmapCam.panY = clamped.panY;
+  }
+
+  function screenToPopmapWorld(screenX, screenY) {
+    var z = Math.max(POPMAP_MIN_ZOOM, popmapCam.zoom || 1);
+    return {
+      wx: (screenX - popmapCam.panX) / z,
+      wy: (screenY - popmapCam.panY) / z
+    };
+  }
+
+  function formatPopmapZoomFactor(z) {
+    var rounded = Math.round(z * 10) / 10;
+    return (Math.abs(rounded - Math.round(rounded)) < 0.05 ? String(Math.round(rounded)) : rounded.toFixed(1)) + "×";
+  }
+
+  function syncPopmapZoomControlsUI() {
+    var transformed = isPopmapTransformed();
+    var canvas = document.getElementById("popmap-canvas");
+    var resetBtn = document.getElementById("popmap-zoom-reset");
+    var resetLbl = document.getElementById("popmap-zoom-reset-label");
+    var outBtn = document.getElementById("popmap-zoom-out");
+    var inBtn = document.getElementById("popmap-zoom-in");
+
+    if (canvas) {
+      canvas.classList.toggle("is-zoomed", transformed);
+    }
+    if (resetBtn) {
+      if (!transformed && !resetBtn.hidden && document.activeElement === resetBtn && canvas) {
+        canvas.focus({ preventScroll: true });
+      }
+      resetBtn.hidden = !transformed;
+    }
+    if (resetLbl) {
+      resetLbl.textContent = popmapCam.zoom > 1.02
+        ? ("Reset · " + formatPopmapZoomFactor(popmapCam.zoom))
+        : "Reset";
+    }
+    if (outBtn) {
+      if (!transformed && !outBtn.disabled && document.activeElement === outBtn && inBtn) {
+        inBtn.focus({ preventScroll: true });
+      }
+      outBtn.disabled = !transformed;
+    }
+    if (inBtn) {
+      inBtn.disabled = popmapCam.zoom >= POPMAP_MAX_ZOOM - 0.01;
+    }
+  }
+
+  function animatePopmapCamera(targetZoom, targetPanX, targetPanY, durationMs) {
+    stopPopmapTween();
+    var target = clampPopmapValues(targetZoom, targetPanX, targetPanY, popmapCam.stageW, popmapCam.stageH);
+    var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || !durationMs || durationMs <= 0) {
+      popmapCam.zoom = target.zoom;
+      popmapCam.panX = target.panX;
+      popmapCam.panY = target.panY;
+      paintPopularityCanvas();
+      return;
+    }
+
+    var startZ = popmapCam.zoom;
+    var startX = popmapCam.panX;
+    var startY = popmapCam.panY;
+    var startTs = performance.now();
+
+    function step(now) {
+      var u = Math.min(1, Math.max(0, (now - startTs) / durationMs));
+      var ease = 1 - Math.pow(1 - u, 3);
+      popmapCam.zoom = startZ + (target.zoom - startZ) * ease;
+      popmapCam.panX = startX + (target.panX - startX) * ease;
+      popmapCam.panY = startY + (target.panY - startY) * ease;
+      clampPopmapCamera(popmapCam.stageW, popmapCam.stageH);
+      paintPopularityCanvas();
+      if (u < 1) {
+        popmapCam.tweenRaf = requestAnimationFrame(step);
+      } else {
+        popmapCam.tweenRaf = 0;
+      }
+    }
+    popmapCam.tweenRaf = requestAnimationFrame(step);
+  }
+
+  function zoomPopmapAtPoint(nextZoom, focalX, focalY, animateMs) {
+    var prevZ = Math.max(POPMAP_MIN_ZOOM, popmapCam.zoom || 1);
+    var clampedZ = Math.max(POPMAP_MIN_ZOOM, Math.min(POPMAP_MAX_ZOOM, nextZoom));
+    if (clampedZ < prevZ && clampedZ <= 1.005) {
+      animatePopmapCamera(1, 0, 0, animateMs || 0);
+      return;
+    }
+    var ratio = clampedZ / prevZ;
+    var nextPanX = focalX - (focalX - popmapCam.panX) * ratio;
+    var nextPanY = focalY - (focalY - popmapCam.panY) * ratio;
+
+    if (!animateMs && clampedZ < prevZ && clampedZ < 1.35 && prevZ > 1.005) {
+      var homeBlend = Math.min(1, Math.max(0, (prevZ - clampedZ) / (prevZ - 1)));
+      nextPanX *= (1 - homeBlend);
+      nextPanY *= (1 - homeBlend);
+    }
+
+    animatePopmapCamera(clampedZ, nextPanX, nextPanY, animateMs || 0);
+  }
+
+  function resetPopmapCamera(animate) {
+    animatePopmapCamera(1, 0, 0, animate ? 180 : 0);
+  }
+
   function paintPopularityCanvas() {
     var canvas = document.getElementById("popmap-canvas");
     var stage = document.getElementById("popmap-stage");
     var stateSlot = document.getElementById("popmap-state-slot");
+    var zoomControls = document.getElementById("popmap-zoom-controls");
     var sumEl = document.getElementById("popmap-summary-label");
     if (!canvas || !stage || !syncMusicMapCardsVisibility()) return;
 
@@ -2634,10 +2787,20 @@
 
     if (stateSlot) stateSlot.hidden = true;
     canvas.hidden = false;
+    if (zoomControls) zoomControls.hidden = false;
 
     var rect = stage.getBoundingClientRect();
     var cssW = Math.max(260, Math.round(rect.width || stage.clientWidth || 800));
     var cssH = Math.max(220, Math.round(rect.height || stage.clientHeight || 356));
+    if (popmapCam.stageW > 0 && popmapCam.stageH > 0 && (popmapCam.stageW !== cssW || popmapCam.stageH !== cssH)) {
+      if (Math.abs(popmapCam.panX) > 0.5) popmapCam.panX *= cssW / popmapCam.stageW;
+      if (Math.abs(popmapCam.panY) > 0.5) popmapCam.panY *= cssH / popmapCam.stageH;
+    }
+    popmapCam.stageW = cssW;
+    popmapCam.stageH = cssH;
+    clampPopmapCamera(cssW, cssH);
+    syncPopmapZoomControlsUI();
+
     var dpr = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
     if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
       canvas.width = Math.round(cssW * dpr);
@@ -2647,7 +2810,7 @@
     var ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.save();
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
     var pal = samplePopmapTokens();
@@ -2656,6 +2819,12 @@
     var padY = isMobile ? 22 : 30;
     var plotW = Math.max(80, cssW - padX * 2);
     var plotH = Math.max(80, cssH - padY * 2);
+
+    var z = popmapCam.zoom;
+    var pxOff = popmapCam.panX;
+    var pyOff = popmapCam.panY;
+    var bgRadScale = z > 1 ? Math.pow(z, 0.22) : 1;
+    var actRadScale = z > 1 ? Math.pow(z, 0.16) : 1;
 
     var popTracks = (state.lastPopular && Array.isArray(state.lastPopular.tracks)) ? state.lastPopular.tracks : [];
     var statById = {};
@@ -2666,18 +2835,22 @@
     var activeList = [];
     var allMapped = [];
     catalogGeometryCache.nodes.forEach(function (n) {
-      var sx = padX + n.nx * plotW;
-      var sy = padY + n.ny * plotH;
+      var wx = padX + n.nx * plotW;
+      var wy = padY + n.ny * plotH;
+      var sx = wx * z + pxOff;
+      var sy = wy * z + pyOff;
       var st = statById[n.id] || null;
       var val = getPopmapMetricValue(st, state.popmapMetric);
       var entry = {
         node: n,
         stat: st,
+        wx: wx,
+        wy: wy,
         sx: sx,
         sy: sy,
         metricVal: val,
         metricRank: 0,
-        radius: isMobile ? 1.85 : 2.35
+        radius: (isMobile ? 1.85 : 2.35) * bgRadScale
       };
       allMapped.push(entry);
       if (val > 0) activeList.push(entry);
@@ -2691,7 +2864,7 @@
     activeList.forEach(function (e, idx) {
       e.metricRank = idx + 1;
       var norm = Math.sqrt(Math.max(0, e.metricVal) / maxMetric);
-      e.radius = (isMobile ? 4.6 : 5.6) + norm * (isMobile ? 7.4 : 10.6);
+      e.radius = ((isMobile ? 4.6 : 5.6) + norm * (isMobile ? 7.4 : 10.6)) * actRadScale;
     });
 
     popmapScreenNodes = allMapped;
@@ -2706,32 +2879,41 @@
       }
     }
 
-    // 1. Subtle constellation filaments
-    ctx.lineWidth = 0.8;
+    // 1. Subtle constellation filaments (projected in vector camera space)
+    ctx.lineWidth = z > 1 ? Math.min(1.25, 0.8 * Math.pow(z, 0.15)) : 0.8;
     ctx.strokeStyle = pal.outlineVariant;
     ctx.globalAlpha = pal.isDark ? 0.16 : 0.22;
     ctx.beginPath();
     catalogGeometryCache.filaments.forEach(function (pair) {
-      var a = pair[0];
-      var b = pair[1];
-      ctx.moveTo(padX + a.nx * plotW, padY + a.ny * plotH);
-      ctx.lineTo(padX + b.nx * plotW, padY + b.ny * plotH);
+      var ax = (padX + pair[0].nx * plotW) * z + pxOff;
+      var ay = (padY + pair[0].ny * plotH) * z + pyOff;
+      var bx = (padX + pair[1].nx * plotW) * z + pxOff;
+      var by = (padY + pair[1].ny * plotH) * z + pyOff;
+      if ((ax < -32 && bx < -32) || (ax > cssW + 32 && bx > cssW + 32) ||
+          (ay < -32 && by < -32) || (ay > cssH + 32 && by > cssH + 32)) {
+        return;
+      }
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
     });
     ctx.stroke();
 
-    // 2. Background catalog silhouette dots (tinted lightly by cluster so sonic islands are recognizable)
+    // 2. Background catalog silhouette dots (crisp vector circles separating cleanly with zoom)
+    var bgAlpha = (pal.isDark ? 0.30 : 0.24) + Math.min(0.22, (z - 1) * 0.045);
     allMapped.forEach(function (e) {
       if (e.metricVal > 0) return;
+      if (e.sx < -12 || e.sx > cssW + 12 || e.sy < -12 || e.sy > cssH + 12) return;
       var cCol = pal.clusters[((e.node.clusterIdx % pal.clusters.length) + pal.clusters.length) % pal.clusters.length];
       ctx.fillStyle = cCol;
-      ctx.globalAlpha = pal.isDark ? 0.30 : 0.24;
+      ctx.globalAlpha = bgAlpha;
       ctx.beginPath();
       ctx.arc(e.sx, e.sy, e.radius, 0, Math.PI * 2);
       ctx.fill();
     });
 
-    // 3. Subtle genre-island watermarks
-    ctx.font = (isMobile ? "500 10px " : "500 11px ") + "Inter, system-ui, sans-serif";
+    // 3. Subtle genre-island watermarks (anchored to world coordinates)
+    var islandFontPx = ((isMobile ? 10 : 11) + Math.min(2, (z - 1) * 0.35)).toFixed(1);
+    ctx.font = "500 " + islandFontPx + "px Inter, system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = pal.onSurfaceVariant;
@@ -2739,8 +2921,11 @@
     var islandBoxes = [];
     catalogGeometryCache.islands.forEach(function (isl) {
       if (!isl.label) return;
-      var ix = Math.max(padX + 26, Math.min(cssW - padX - 26, padX + isl.nx * plotW));
-      var iy = Math.max(padY + 10, Math.min(cssH - padY - 10, padY + isl.ny * plotH));
+      var baseIx = Math.max(padX + 26, Math.min(cssW - padX - 26, padX + isl.nx * plotW));
+      var baseIy = Math.max(padY + 10, Math.min(cssH - padY - 10, padY + isl.ny * plotH));
+      var ix = baseIx * z + pxOff;
+      var iy = baseIy * z + pyOff;
+      if (ix < -80 || ix > cssW + 80 || iy < -24 || iy > cssH + 24) return;
       var tw = ctx.measureText(isl.label).width + 10;
       var box = { x1: ix - tw / 2, y1: iy - 8, x2: ix + tw / 2, y2: iy + 8 };
       var collides = islandBoxes.some(function (b) {
@@ -2753,7 +2938,8 @@
     });
 
     // 4. Active nodes (lowest -> highest so top tracks sit crisply on top)
-    var focusId = state.popmapHoverId || state.popmapPinnedId || (activeList[0] ? activeList[0].node.id : null);
+    var explicitFocusId = state.popmapHoverId || state.popmapPinnedId;
+    var focusId = explicitFocusId || (activeList[0] ? activeList[0].node.id : null);
     var focusEntry = null;
     allMapped.forEach(function (e) {
       if (e.node.id === focusId) focusEntry = e;
@@ -2761,8 +2947,11 @@
 
     for (var k = activeList.length - 1; k >= 0; k--) {
       var act = activeList[k];
-      var col = pal.clusters[((act.node.clusterIdx % pal.clusters.length) + pal.clusters.length) % pal.clusters.length];
       var glowR = act.radius * 2.55;
+      if (act.sx < -glowR || act.sx > cssW + glowR || act.sy < -glowR || act.sy > cssH + glowR) {
+        continue;
+      }
+      var col = pal.clusters[((act.node.clusterIdx % pal.clusters.length) + pal.clusters.length) % pal.clusters.length];
 
       // Soft radial tonal glow
       ctx.save();
@@ -2792,48 +2981,71 @@
     }
 
     // Focus ring on hovered / pinned / #1 node
-    if (focusEntry) {
+    var focusVisible = focusEntry &&
+      focusEntry.sx >= -24 && focusEntry.sx <= cssW + 24 &&
+      focusEntry.sy >= -24 && focusEntry.sy <= cssH + 24;
+    if (focusEntry && focusVisible) {
       var fCol = pal.clusters[((focusEntry.node.clusterIdx % pal.clusters.length) + pal.clusters.length) % pal.clusters.length];
       ctx.globalAlpha = 1;
+      var focusDotR = Math.max(4.5, focusEntry.radius);
       if (focusEntry.metricVal <= 0) {
         ctx.fillStyle = fCol;
         ctx.beginPath();
-        ctx.arc(focusEntry.sx, focusEntry.sy, 4.5, 0, Math.PI * 2);
+        ctx.arc(focusEntry.sx, focusEntry.sy, focusDotR, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.lineWidth = 2;
       ctx.strokeStyle = pal.onSurface;
       ctx.beginPath();
-      ctx.arc(focusEntry.sx, focusEntry.sy, Math.max(4.5, focusEntry.radius) + 3.8, 0, Math.PI * 2);
+      ctx.arc(focusEntry.sx, focusEntry.sy, focusDotR + 3.8, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // 5. Collision-free callout pills for top active tracks (+ focused node)
-    var maxCallouts = isMobile ? 3 : 5;
+    // 5. Collision-free callout pills for visible active tracks (+ hovered/pinned node)
+    var baseCallouts = isMobile ? 3 : 5;
+    var maxCallouts = baseCallouts + Math.min(5, Math.floor((z - 1) * 1.4));
     var calloutCandidates = [];
-    if (focusEntry && focusEntry.metricVal > 0) {
+    if (focusEntry && focusVisible && (focusEntry.metricVal > 0 || explicitFocusId)) {
       calloutCandidates.push(focusEntry);
     }
-    for (var cIdx = 0; cIdx < activeList.length && calloutCandidates.length < maxCallouts + 2; cIdx++) {
-      if (activeList[cIdx] !== focusEntry) calloutCandidates.push(activeList[cIdx]);
+    for (var cIdx = 0; cIdx < activeList.length && calloutCandidates.length < maxCallouts + 4; cIdx++) {
+      var candNode = activeList[cIdx];
+      if (candNode === focusEntry) continue;
+      if (candNode.sx < 4 || candNode.sx > cssW - 4 || candNode.sy < 4 || candNode.sy > cssH - 4) continue;
+      calloutCandidates.push(candNode);
     }
 
     var placedCallouts = [];
+    if (zoomControls && !zoomControls.hidden) {
+      var zcRect = zoomControls.getBoundingClientRect();
+      if (zcRect.width > 0 && zcRect.height > 0) {
+        placedCallouts.push({
+          x1: zcRect.left - rect.left - 6,
+          y1: zcRect.top - rect.top - 6,
+          x2: zcRect.right - rect.left + 6,
+          y2: zcRect.bottom - rect.top + 6
+        });
+      }
+    }
+
     ctx.font = (isMobile ? "600 11px " : "600 11.5px ") + "Inter, system-ui, sans-serif";
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
 
+    var placedLabelCount = 0;
     calloutCandidates.forEach(function (cand) {
-      if (placedCallouts.length >= maxCallouts && cand !== focusEntry) return;
+      if (placedLabelCount >= maxCallouts && cand !== focusEntry) return;
       var shortTitle = cand.node.title.length > 24 ? (cand.node.title.slice(0, 23) + "…") : cand.node.title;
-      var metricSuffix = formatPopmapMetricBadge(cand.stat, state.popmapMetric);
-      var labelText = "#" + cand.metricRank + " " + shortTitle + (metricSuffix ? (" · " + metricSuffix) : "");
+      var metricSuffix = cand.metricVal > 0 ? formatPopmapMetricBadge(cand.stat, state.popmapMetric) : "";
+      var rankPrefix = cand.metricRank > 0 ? ("#" + cand.metricRank + " ") : "";
+      var labelText = rankPrefix + shortTitle + (metricSuffix ? (" · " + metricSuffix) : "");
       var textW = Math.ceil(ctx.measureText(labelText).width);
       var pillW = textW + 16;
       var pillH = 22;
 
-      var placeRight = cand.sx + cand.radius + 8 + pillW <= cssW - 8;
-      var px = placeRight ? (cand.sx + cand.radius + 7) : Math.max(8, cand.sx - cand.radius - 7 - pillW);
+      var effR = Math.max(4.5, cand.radius);
+      var placeRight = cand.sx + effR + 8 + pillW <= cssW - 8;
+      var px = placeRight ? (cand.sx + effR + 7) : Math.max(8, cand.sx - effR - 7 - pillW);
       var py = Math.max(8, Math.min(cssH - pillH - 8, cand.sy - pillH / 2));
 
       var box = { x1: px - 3, y1: py - 2, x2: px + pillW + 3, y2: py + pillH + 2 };
@@ -2842,6 +3054,7 @@
       });
       if (overlaps && cand !== focusEntry) return;
       placedCallouts.push(box);
+      placedLabelCount++;
 
       ctx.globalAlpha = 0.94;
       ctx.fillStyle = pal.surfaceLowest;
@@ -2861,19 +3074,33 @@
     var canvas = document.getElementById("popmap-canvas");
     if (!canvas || !popmapScreenNodes.length) return null;
     var rect = canvas.getBoundingClientRect();
-    var x = clientX - rect.left;
-    var y = clientY - rect.top;
+    var screenX = clientX - rect.left;
+    var screenY = clientY - rect.top;
+    if (screenX < 0 || screenY < 0 || screenX > rect.width || screenY > rect.height) return null;
 
+    var worldPt = screenToPopmapWorld(screenX, screenY);
+    var z = Math.max(POPMAP_MIN_ZOOM, popmapCam.zoom || 1);
+
+    var bestDirect = null;
+    var bestDirectScore = Infinity;
     var bestActive = null;
-    var bestActiveDist = 30;
+    var bestActiveDist = z > 1.6 ? 22 : 30;
     var bestAny = null;
     var bestAnyDist = 16;
 
     for (var i = 0; i < popmapScreenNodes.length; i++) {
       var item = popmapScreenNodes[i];
-      var dx = item.sx - x;
-      var dy = item.sy - y;
+      var dx = (item.wx - worldPt.wx) * z;
+      var dy = (item.wy - worldPt.wy) * z;
       var dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist <= item.radius + 4) {
+        var directScore = item.metricVal > 0 ? dist - 2 : dist;
+        if (directScore < bestDirectScore) {
+          bestDirectScore = directScore;
+          bestDirect = item;
+        }
+      }
       if (item.metricVal > 0) {
         var effDist = Math.max(0, dist - item.radius * 0.45);
         if (effDist < bestActiveDist) {
@@ -2885,14 +3112,16 @@
         bestAny = item;
       }
     }
-    return bestActive || bestAny;
+    return bestDirect || bestActive || bestAny;
   }
 
   function setPopmapLoading() {
     if (!syncMusicMapCardsVisibility()) return;
     var canvas = document.getElementById("popmap-canvas");
     var stateSlot = document.getElementById("popmap-state-slot");
+    var zoomControls = document.getElementById("popmap-zoom-controls");
     if (canvas) canvas.hidden = true;
+    if (zoomControls) zoomControls.hidden = true;
     if (stateSlot) {
       stateSlot.hidden = false;
       renderPanelLoadingInto(stateSlot);
@@ -3992,6 +4221,11 @@
     state.lastSanghaWaitlist = null;
     state.popmapHoverId = null;
     state.popmapPinnedId = null;
+    stopPopmapTween();
+    popmapCam.zoom = 1;
+    popmapCam.panX = 0;
+    popmapCam.panY = 0;
+    syncPopmapZoomControlsUI();
     state.loadSeq++;
     clearSanghaWaitlistDom();
     try {
@@ -4277,9 +4511,259 @@
     });
 
     var popCanvas = document.getElementById("popmap-canvas");
+    var popCard = document.getElementById("music-map-popularity-card");
+    var popZoomInBtn = document.getElementById("popmap-zoom-in");
+    var popZoomOutBtn = document.getElementById("popmap-zoom-out");
+    var popZoomResetBtn = document.getElementById("popmap-zoom-reset");
+
+    if (popZoomInBtn) {
+      popZoomInBtn.addEventListener("click", function () {
+        var cx = (popmapCam.stageW || 800) * 0.5;
+        var cy = (popmapCam.stageH || 356) * 0.5;
+        zoomPopmapAtPoint(popmapCam.zoom * 1.6, cx, cy, 180);
+      });
+    }
+
+    if (popZoomOutBtn) {
+      popZoomOutBtn.addEventListener("click", function () {
+        var nextZ = popmapCam.zoom / 1.6;
+        if (nextZ <= 1.03) {
+          resetPopmapCamera(true);
+        } else {
+          var cx = (popmapCam.stageW || 800) * 0.5;
+          var cy = (popmapCam.stageH || 356) * 0.5;
+          zoomPopmapAtPoint(nextZ, cx, cy, 180);
+        }
+      });
+    }
+
+    if (popZoomResetBtn) {
+      popZoomResetBtn.addEventListener("click", function () {
+        resetPopmapCamera(true);
+      });
+    }
+
     if (popCanvas) {
+      var activePointers = new Map();
+      var dragging = false;
+      var moved = false;
+      var startClientX = 0;
+      var startClientY = 0;
+      var basePanX = 0;
+      var basePanY = 0;
+      var pinchPrevDist = 0;
+      var pinchPrevMid = null;
+      var suppressClickUntil = 0;
+      var rawTouchPrevDist = 0;
+      var rawTouchPrevMid = null;
+      var rawTouchStart = null;
+
+      function popmapLocalXY(clientX, clientY) {
+        var r = popCanvas.getBoundingClientRect();
+        return [clientX - r.left, clientY - r.top];
+      }
+
+      popCanvas.addEventListener("dragstart", function (ev) {
+        ev.preventDefault();
+      });
+
+      popCanvas.addEventListener("pointerdown", function (ev) {
+        if (ev.pointerType === "mouse" && ev.button !== 0) return;
+        stopPopmapTween();
+        activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, type: ev.pointerType });
+
+        if (activePointers.size >= 2) {
+          var pts = Array.from(activePointers.values());
+          pinchPrevDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          pinchPrevMid = popmapLocalXY((pts[0].x + pts[1].x) * 0.5, (pts[0].y + pts[1].y) * 0.5);
+          dragging = false;
+          moved = true;
+          popCanvas.classList.remove("is-dragging");
+          popCanvas.classList.add("is-interacting");
+          return;
+        }
+
+        if (ev.pointerType === "touch" && !isPopmapTransformed()) {
+          dragging = false;
+          moved = false;
+          return;
+        }
+
+        dragging = true;
+        moved = false;
+        startClientX = ev.clientX;
+        startClientY = ev.clientY;
+        basePanX = popmapCam.panX;
+        basePanY = popmapCam.panY;
+      });
+
+      window.addEventListener("pointermove", function (ev) {
+        if (activePointers.has(ev.pointerId)) {
+          activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, type: ev.pointerType });
+        }
+
+        if (activePointers.size >= 2) {
+          var pts = Array.from(activePointers.values());
+          var dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          var mid = popmapLocalXY((pts[0].x + pts[1].x) * 0.5, (pts[0].y + pts[1].y) * 0.5);
+          if (pinchPrevDist > 8 && dist > 8 && pinchPrevMid) {
+            var prevZ = popmapCam.zoom;
+            var nextZ = Math.max(POPMAP_MIN_ZOOM, Math.min(POPMAP_MAX_ZOOM, prevZ * (dist / pinchPrevDist)));
+            var ratio = nextZ / prevZ;
+            popmapCam.panX = mid[0] - (pinchPrevMid[0] - popmapCam.panX) * ratio;
+            popmapCam.panY = mid[1] - (pinchPrevMid[1] - popmapCam.panY) * ratio;
+            popmapCam.zoom = nextZ;
+            clampPopmapCamera(popmapCam.stageW, popmapCam.stageH);
+            paintPopularityCanvas();
+          }
+          pinchPrevDist = dist;
+          pinchPrevMid = mid;
+          return;
+        }
+
+        if (!dragging) return;
+        var dx = ev.clientX - startClientX;
+        var dy = ev.clientY - startClientY;
+        var travel = Math.hypot(dx, dy);
+
+        if (!moved && travel > POPMAP_DRAG_THRESHOLD_PX) {
+          moved = true;
+          basePanX = popmapCam.panX - dx;
+          basePanY = popmapCam.panY - dy;
+          popCanvas.classList.add("is-dragging", "is-interacting");
+        }
+
+        if (moved) {
+          popmapCam.panX = basePanX + dx;
+          popmapCam.panY = basePanY + dy;
+          clampPopmapCamera(popmapCam.stageW, popmapCam.stageH);
+          paintPopularityCanvas();
+        }
+      });
+
+      function finishPopmapPointer(ev) {
+        if (!activePointers.has(ev.pointerId) && !dragging) return;
+        var wasPinching = activePointers.size >= 2;
+        activePointers.delete(ev.pointerId);
+
+        if (wasPinching) {
+          suppressClickUntil = performance.now() + 280;
+          if (activePointers.size === 1) {
+            var rem = Array.from(activePointers.values())[0];
+            if (isPopmapTransformed()) {
+              dragging = true;
+              moved = false;
+              startClientX = rem.x;
+              startClientY = rem.y;
+              basePanX = popmapCam.panX;
+              basePanY = popmapCam.panY;
+            } else {
+              dragging = false;
+              moved = false;
+              popCanvas.classList.remove("is-dragging", "is-interacting");
+            }
+            return;
+          }
+          dragging = false;
+          moved = false;
+          popCanvas.classList.remove("is-dragging", "is-interacting");
+          return;
+        }
+
+        if (dragging && moved) {
+          suppressClickUntil = performance.now() + 280;
+        }
+        dragging = false;
+        moved = false;
+        if (activePointers.size === 0) {
+          popCanvas.classList.remove("is-dragging", "is-interacting");
+        }
+      }
+
+      window.addEventListener("pointerup", finishPopmapPointer);
+      window.addEventListener("pointercancel", finishPopmapPointer);
+
+      // Touch pinch & zoomed 1-finger pan guard (prevents browser pinch-zoom and supports TouchEvent-only dispatch)
+      popCanvas.addEventListener("touchstart", function (ev) {
+        if (ev.touches.length >= 2) {
+          stopPopmapTween();
+          popCanvas.classList.add("is-interacting");
+          if (activePointers.size < 2) {
+            var t0 = ev.touches[0];
+            var t1 = ev.touches[1];
+            rawTouchPrevDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+            rawTouchPrevMid = popmapLocalXY((t0.clientX + t1.clientX) * 0.5, (t0.clientY + t1.clientY) * 0.5);
+          }
+          rawTouchStart = null;
+        } else if (ev.touches.length === 1 && isPopmapTransformed() && activePointers.size === 0) {
+          var t = ev.touches[0];
+          rawTouchStart = { x: t.clientX, y: t.clientY, panX: popmapCam.panX, panY: popmapCam.panY, moved: false };
+        } else {
+          rawTouchStart = null;
+        }
+      }, { passive: true });
+
+      popCanvas.addEventListener("touchmove", function (ev) {
+        if (ev.touches.length >= 2) {
+          ev.preventDefault();
+          if (activePointers.size < 2) {
+            var t0 = ev.touches[0];
+            var t1 = ev.touches[1];
+            var dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+            var mid = popmapLocalXY((t0.clientX + t1.clientX) * 0.5, (t0.clientY + t1.clientY) * 0.5);
+            if (rawTouchPrevDist > 8 && dist > 8 && rawTouchPrevMid) {
+              var prevZ = popmapCam.zoom;
+              var nextZ = Math.max(POPMAP_MIN_ZOOM, Math.min(POPMAP_MAX_ZOOM, prevZ * (dist / rawTouchPrevDist)));
+              var ratio = nextZ / prevZ;
+              popmapCam.panX = mid[0] - (rawTouchPrevMid[0] - popmapCam.panX) * ratio;
+              popmapCam.panY = mid[1] - (rawTouchPrevMid[1] - popmapCam.panY) * ratio;
+              popmapCam.zoom = nextZ;
+              clampPopmapCamera(popmapCam.stageW, popmapCam.stageH);
+              paintPopularityCanvas();
+              suppressClickUntil = performance.now() + 280;
+            }
+            rawTouchPrevDist = dist;
+            rawTouchPrevMid = mid;
+          }
+          return;
+        }
+        if (ev.touches.length === 1 && isPopmapTransformed()) {
+          if (activePointers.size > 0) {
+            if (dragging && moved) ev.preventDefault();
+            return;
+          }
+          if (rawTouchStart) {
+            var tc = ev.touches[0];
+            var dx = tc.clientX - rawTouchStart.x;
+            var dy = tc.clientY - rawTouchStart.y;
+            if (!rawTouchStart.moved && Math.hypot(dx, dy) > POPMAP_DRAG_THRESHOLD_PX) {
+              rawTouchStart.moved = true;
+            }
+            if (rawTouchStart.moved) {
+              ev.preventDefault();
+              popmapCam.panX = rawTouchStart.panX + dx;
+              popmapCam.panY = rawTouchStart.panY + dy;
+              clampPopmapCamera(popmapCam.stageW, popmapCam.stageH);
+              paintPopularityCanvas();
+              suppressClickUntil = performance.now() + 280;
+            }
+          }
+        }
+      }, { passive: false });
+
+      popCanvas.addEventListener("touchend", function (ev) {
+        if (ev.touches.length === 0) {
+          rawTouchPrevDist = 0;
+          rawTouchPrevMid = null;
+          rawTouchStart = null;
+          if (activePointers.size === 0) {
+            popCanvas.classList.remove("is-interacting");
+          }
+        }
+      }, { passive: true });
+
       popCanvas.addEventListener("pointermove", function (ev) {
-        if (ev.pointerType === "touch") return;
+        if (ev.pointerType === "touch" || (dragging && moved) || activePointers.size >= 2) return;
         var hit = findNearestPopmapNode(ev.clientX, ev.clientY);
         var nextId = hit ? hit.node.id : null;
         popCanvas.classList.toggle("is-node-hovered", Boolean(hit));
@@ -4297,23 +4781,90 @@
         }
       });
 
+      popCanvas.addEventListener("wheel", function (ev) {
+        ev.preventDefault();
+        stopPopmapTween();
+        var loc = popmapLocalXY(ev.clientX, ev.clientY);
+        var mult = ev.deltaMode === 1 ? 18 : (ev.deltaMode === 2 ? 120 : 1);
+        var isPinch = ev.ctrlKey || ev.metaKey;
+
+        if (!isPinch && ev.shiftKey && Math.abs(ev.deltaX) < 0.5) {
+          popmapCam.panX -= ev.deltaY * mult;
+          clampPopmapCamera(popmapCam.stageW, popmapCam.stageH);
+          paintPopularityCanvas();
+          return;
+        }
+
+        var dLog = -ev.deltaY * mult * (isPinch ? 0.0085 : 0.0026);
+        if (Math.abs(dLog) > 1e-6) {
+          zoomPopmapAtPoint(popmapCam.zoom * Math.exp(dLog), loc[0], loc[1], 0);
+        }
+
+        var wHit = findNearestPopmapNode(ev.clientX, ev.clientY);
+        var wNext = wHit ? wHit.node.id : null;
+        popCanvas.classList.toggle("is-node-hovered", Boolean(wHit));
+        if (wNext !== state.popmapHoverId) {
+          state.popmapHoverId = wNext;
+          paintPopularityCanvas();
+        }
+      }, { passive: false });
+
+      popCanvas.addEventListener("dblclick", function (ev) {
+        if (performance.now() < suppressClickUntil) return;
+        var hit = findNearestPopmapNode(ev.clientX, ev.clientY);
+        if (hit) return;
+        ev.preventDefault();
+        if (isPopmapTransformed()) {
+          resetPopmapCamera(true);
+        } else {
+          var loc = popmapLocalXY(ev.clientX, ev.clientY);
+          zoomPopmapAtPoint(popmapCam.zoom * 2, loc[0], loc[1], 200);
+        }
+      });
+
       popCanvas.addEventListener("click", function (ev) {
+        if (performance.now() < suppressClickUntil) {
+          suppressClickUntil = 0;
+          ev.preventDefault();
+          ev.stopPropagation();
+          return;
+        }
         var hit = findNearestPopmapNode(ev.clientX, ev.clientY);
         if (!hit) {
           state.popmapPinnedId = null;
           paintPopularityCanvas();
           return;
         }
-        var targetUrl = (hit.stat && hit.stat.url) || ("https://billtribble.github.io/music-map/?track=" + encodeURIComponent(hit.node.id));
-        var isCoarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-        if (isCoarse && state.popmapPinnedId !== hit.node.id) {
+        if (state.popmapPinnedId !== hit.node.id) {
           state.popmapPinnedId = hit.node.id;
           paintPopularityCanvas();
           return;
         }
-        state.popmapPinnedId = hit.node.id;
-        paintPopularityCanvas();
+        var targetUrl = (hit.stat && hit.stat.url) || ("https://billtribble.github.io/music-map/?track=" + encodeURIComponent(hit.node.id));
         window.open(targetUrl, "_blank", "noopener,noreferrer");
+      });
+    }
+
+    if (popCard) {
+      popCard.addEventListener("keydown", function (ev) {
+        var tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : "";
+        if (tag === "input" || tag === "textarea" || tag === "select") return;
+        if ((ev.key === "Escape" || ev.key === "0") && isPopmapTransformed()) {
+          ev.preventDefault();
+          resetPopmapCamera(true);
+          return;
+        }
+        if (ev.target === popCanvas && (ev.key === "+" || ev.key === "=")) {
+          ev.preventDefault();
+          zoomPopmapAtPoint(popmapCam.zoom * 1.6, (popmapCam.stageW || 800) * 0.5, (popmapCam.stageH || 356) * 0.5, 180);
+          return;
+        }
+        if (ev.target === popCanvas && (ev.key === "-" || ev.key === "_")) {
+          ev.preventDefault();
+          var nz = popmapCam.zoom / 1.6;
+          if (nz <= 1.03) resetPopmapCamera(true);
+          else zoomPopmapAtPoint(nz, (popmapCam.stageW || 800) * 0.5, (popmapCam.stageH || 356) * 0.5, 180);
+        }
       });
     }
 

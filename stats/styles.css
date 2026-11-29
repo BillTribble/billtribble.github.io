@@ -954,12 +954,130 @@ select:focus,
   width: 100%;
   height: 100%;
   display: block;
-  cursor: crosshair;
+  cursor: grab;
   touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.popmap-canvas:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+}
+
+.popmap-canvas.is-zoomed,
+.popmap-canvas.is-interacting {
+  touch-action: none;
 }
 
 .popmap-canvas.is-node-hovered {
   cursor: pointer;
+}
+
+.popmap-canvas.is-dragging,
+.popmap-canvas.is-dragging.is-node-hovered {
+  cursor: grabbing;
+}
+
+.popmap-zoom-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.popmap-zoom-stepper,
+.popmap-zoom-reset {
+  pointer-events: auto;
+  height: 34px;
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--md-sys-color-surface-container-lowest) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--md-sys-color-shadow) 10%, transparent);
+}
+
+html[data-theme="dark"] .popmap-zoom-stepper,
+html[data-theme="dark"] .popmap-zoom-reset {
+  background-color: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 88%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--md-sys-color-shadow) 28%, transparent);
+}
+
+.popmap-zoom-stepper {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.popmap-zoom-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-sys-color-on-surface);
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.popmap-zoom-btn .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.popmap-zoom-btn:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+}
+
+.popmap-zoom-btn:active:not(:disabled) {
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 14%, transparent);
+}
+
+.popmap-zoom-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.popmap-zoom-sep {
+  width: 1px;
+  height: 16px;
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  flex-shrink: 0;
+}
+
+.popmap-zoom-reset {
+  padding: 0 12px 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--md-ref-typeface-brand);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.popmap-zoom-reset .material-symbols-outlined {
+  font-size: 16px;
+  color: var(--md-sys-color-primary);
+}
+
+.popmap-zoom-reset:hover {
+  background-color: var(--md-sys-color-surface-container-high);
+}
+
+html[data-theme="dark"] .popmap-zoom-reset:hover {
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, var(--md-sys-color-surface-container-highest));
+}
+
+.popmap-zoom-btn:focus-visible,
+.popmap-zoom-reset:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
 }
 
 .popmap-inspector {
@@ -2214,6 +2332,19 @@ select:focus,
   .popmap-stage .chart-state-slot {
     min-height: 256px;
   }
+  .popmap-zoom-controls {
+    right: 10px;
+    bottom: 10px;
+    gap: 6px;
+  }
+  .popmap-zoom-stepper,
+  .popmap-zoom-reset {
+    height: 44px;
+  }
+  .popmap-zoom-btn {
+    width: 44px;
+    height: 44px;
+  }
   .popmap-controls {
     width: 100%;
   }
@@ -2276,6 +2407,12 @@ select:focus,
 }
 
 @media (pointer: coarse) {
+  .popmap-zoom-stepper,
+  .popmap-zoom-reset {
+    height: 44px;
+  }
+  .popmap-zoom-btn,
+  .popmap-zoom-reset,
   .icon-circle-btn,
   .btn,
   .m3-pill-tab,

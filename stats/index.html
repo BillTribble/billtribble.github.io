@@ -25,7 +25,7 @@
       if (dark) document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261129b">
+  <link rel="stylesheet" href="./styles.css?v=20261129c">
 </head>
 <body>
   <div class="app-shell">
@@ -317,7 +317,22 @@
 
           <div class="popmap-stage" id="popmap-stage">
             <div class="chart-state-slot" id="popmap-state-slot" hidden></div>
-            <canvas class="popmap-canvas" id="popmap-canvas" role="img" aria-label="2D spatial constellation map of Music Map track popularity"></canvas>
+            <canvas class="popmap-canvas" id="popmap-canvas" tabindex="0" role="img" aria-label="2D spatial constellation map of Music Map track popularity. Scroll or pinch to zoom, drag to pan."></canvas>
+            <div class="popmap-zoom-controls" id="popmap-zoom-controls" role="group" aria-label="Map zoom controls">
+              <button type="button" class="popmap-zoom-reset" id="popmap-zoom-reset" aria-label="Reset map zoom to 1x" title="Reset view (0 or Esc)" hidden>
+                <span class="material-symbols-outlined" aria-hidden="true">center_focus_strong</span>
+                <span id="popmap-zoom-reset-label">Reset</span>
+              </button>
+              <div class="popmap-zoom-stepper">
+                <button type="button" class="popmap-zoom-btn" id="popmap-zoom-out" aria-label="Zoom out" title="Zoom out (−)" disabled>
+                  <span class="material-symbols-outlined" aria-hidden="true">remove</span>
+                </button>
+                <span class="popmap-zoom-sep" aria-hidden="true"></span>
+                <button type="button" class="popmap-zoom-btn" id="popmap-zoom-in" aria-label="Zoom in" title="Zoom in (+)">
+                  <span class="material-symbols-outlined" aria-hidden="true">add</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <div class="popmap-inspector" id="popmap-inspector" aria-live="polite">
@@ -532,6 +547,6 @@
 
   <div class="runtime-error-toast" id="runtime-error-toast" role="status" hidden></div>
 
-  <script src="./app.js?v=20261129b"></script>
+  <script src="./app.js?v=20261129c"></script>
 </body>
 </html>
