@@ -1276,6 +1276,190 @@ select:focus,
   flex-shrink: 0;
 }
 
+/* --------------------------------------------------------------------------
+   Sangha Looper — Early Access Waitlist Card (GM3 Expressive Tonal Bento)
+   -------------------------------------------------------------------------- */
+.sangha-waitlist-header {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.sangha-waitlist-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sangha-waitlist-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sangha-waitlist-bento {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.45fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.sangha-summary-well {
+  background-color: var(--md-sys-color-surface-container);
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sangha-stat-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sangha-stat-tile {
+  background-color: var(--md-sys-color-surface-container-lowest);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sangha-stat-num {
+  font-family: var(--md-ref-typeface-brand);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+}
+
+.sangha-subscribers-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sangha-subscribers-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.sangha-subscriber-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 8px;
+  margin: 0 -8px;
+  border-radius: 10px;
+  border-bottom: 1px solid var(--md-sys-color-surface-container-highest);
+  min-width: 0;
+  transition: background-color 140ms ease;
+}
+
+.sangha-subscriber-row:last-child {
+  border-bottom: none;
+}
+
+.sangha-subscriber-row:hover {
+  background-color: var(--md-sys-color-surface-container);
+}
+
+.sangha-sub-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+.sangha-sub-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background-color: var(--md-sys-color-teal-tonal);
+  color: var(--md-sys-color-on-teal-tonal);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sangha-sub-icon .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.sangha-sub-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sangha-sub-email {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sangha-sub-email:hover {
+  color: var(--md-sys-color-primary);
+  text-decoration: underline;
+}
+
+.sangha-sub-detail {
+  font-size: 11.5px;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sangha-sub-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sangha-setup-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background-color: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  white-space: nowrap;
+}
+
+.sangha-setup-pill.is-unspecified {
+  background-color: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-weight: 500;
+}
+
+.btn.is-copied {
+  background-color: var(--md-sys-color-status-success-container);
+  color: var(--md-sys-color-on-status-success-container);
+}
+
 .kpi-hero-body {
   display: flex;
   align-items: flex-end;
@@ -1917,7 +2101,8 @@ select:focus,
     grid-column: 1 / -1;
   }
   .bento-asymmetric,
-  .hotlist-bento {
+  .hotlist-bento,
+  .sangha-waitlist-bento {
     grid-template-columns: 1fr;
   }
   .bento-four-grid {
@@ -1984,8 +2169,34 @@ select:focus,
   .kpi-focal-grid,
   .bento-asymmetric,
   .hotlist-bento,
+  .sangha-waitlist-bento,
   .bento-four-grid {
     grid-template-columns: 1fr;
+  }
+  .sangha-waitlist-controls {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sangha-waitlist-controls .m3-pill-tabs {
+    width: 100%;
+  }
+  .sangha-waitlist-controls .m3-pill-tab {
+    flex: 1 1 0%;
+    justify-content: center;
+  }
+  .sangha-waitlist-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .sangha-waitlist-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .sangha-subscriber-row {
+    min-height: 44px;
   }
   .hotlist-track-top {
     flex-wrap: wrap;

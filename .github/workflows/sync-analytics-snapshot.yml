@@ -32,6 +32,7 @@ jobs:
         env:
           GOATCOUNTER_READONLY_TOKEN: ${{ secrets.GOATCOUNTER_READONLY_TOKEN }}
           STATS_SNAPSHOT_KEY_B64: ${{ secrets.STATS_SNAPSHOT_KEY_B64 }}
+          STATS_OWNER_AUTH_TOKEN: ${{ secrets.STATS_OWNER_AUTH_TOKEN }}
         run: python3 .github/scripts/sync_analytics_snapshot.py
 
       - name: Commit and push encrypted snapshot

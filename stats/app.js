@@ -106,7 +106,9 @@
     popmapScope: "window",
     popmapHoverId: null,
     popmapPinnedId: null,
-    lastPopular: null
+    lastPopular: null,
+    sanghaScope: "all",
+    lastSanghaWaitlist: null
   };
   var memoryCache = {};
   var decryptedSnapshotCache = null;
@@ -2169,6 +2171,13 @@
     var hotHeading = document.getElementById("hotlist-card-heading");
     if (hotHeading) hotHeading.textContent = isOwnerMode ? "My Music Map activity" : "Music Map hot list";
 
+    var sanghaHeading = document.getElementById("sangha-waitlist-heading");
+    if (sanghaHeading) {
+      sanghaHeading.textContent = isOwnerMode
+        ? "My Sangha waitlist tests"
+        : "Sangha Looper — Early access waitlist";
+    }
+
     var lbl1 = document.getElementById("kpi-label-pageviews");
     var lbl2 = document.getElementById("kpi-label-unique");
     var pill2 = document.getElementById("kpi-unique-pill-label");
@@ -2244,7 +2253,28 @@
     var hotCard = document.getElementById("music-map-hotlist-card");
     if (popCard) popCard.hidden = !show;
     if (hotCard) hotCard.hidden = !show;
+    syncSanghaWaitlistVisibility();
     return show;
+  }
+
+  function syncSanghaWaitlistVisibility() {
+    var showSangha = state.audience === "owner" || state.site === "all" || state.site === "billtribble";
+    var card = document.getElementById("sangha-waitlist-card");
+    if (card) card.hidden = !showSangha;
+    syncSanghaScopeButtons();
+    return showSangha;
+  }
+
+  function syncSanghaScopeButtons() {
+    var winBtn = document.getElementById("sangha-scope-window-btn");
+    if (winBtn) {
+      winBtn.textContent = state.range === "today" ? "Today" : state.range;
+    }
+    document.querySelectorAll("[data-sangha-scope]").forEach(function (btn) {
+      var active = btn.getAttribute("data-sangha-scope") === state.sanghaScope;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
   }
 
   function syncHotlistCardVisibility() {
@@ -3316,6 +3346,437 @@
   }
 
   // --------------------------------------------------------------------------
+  // Sangha Looper — Early Access Waitlist (Cloudflare D1 + Owner-Gated PII)
+  // --------------------------------------------------------------------------
+  var SANGHA_PLATFORM_META = [
+    { key: "macos", label: "macOS", icon: "laptop_mac" },
+    { key: "ableton", label: "Ableton / DAW", icon: "tune" },
+    { key: "windows", label: "Windows", icon: "desktop_windows" },
+    { key: "ios", label: "iOS / iPad", icon: "tablet_mac" },
+    { key: "unspecified", label: "Not specified", icon: "more_horiz" }
+  ];
+  var copyBccTimer = null;
+
+  async function deriveOwnerWaitlistBearer() {
+    if (!session || !session.token || !window.crypto || !window.crypto.subtle) {
+      return "";
+    }
+    var rawBytes = new TextEncoder().encode("bt-stats-owner-waitlist-v1:" + String(session.token).trim());
+    var digest = await window.crypto.subtle.digest("SHA-256", rawBytes);
+    var arr = Array.from(new Uint8Array(digest));
+    return arr.map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+  }
+
+  function formatSanghaPlatformLabel(key) {
+    var k = String(key || "").toLowerCase();
+    for (var i = 0; i < SANGHA_PLATFORM_META.length; i++) {
+      if (SANGHA_PLATFORM_META[i].key === k) return SANGHA_PLATFORM_META[i].label;
+    }
+    return "Not specified";
+  }
+
+  function getFilteredSanghaSignups(payload) {
+    var list = (payload && Array.isArray(payload.signups)) ? payload.signups : [];
+    if (state.sanghaScope === "window") {
+      return list.filter(function (s) { return s && s.in_window !== false; });
+    }
+    return list;
+  }
+
+  function clearSanghaWaitlistDom() {
+    var totalEl = document.getElementById("sangha-kpi-total");
+    var winEl = document.getElementById("sangha-kpi-window");
+    var sumEl = document.getElementById("sangha-waitlist-summary");
+    var countEl = document.getElementById("sangha-subscribers-count");
+    var platEl = document.getElementById("sangha-platform-list");
+    var listEl = document.getElementById("sangha-subscribers-list");
+    var copyBtn = document.getElementById("sangha-copy-bcc-btn");
+    var csvBtn = document.getElementById("sangha-export-csv-btn");
+    if (totalEl) totalEl.textContent = "0";
+    if (winEl) winEl.textContent = "0";
+    if (sumEl) sumEl.textContent = "";
+    if (countEl) countEl.textContent = "";
+    if (platEl) {
+      while (platEl.firstChild) platEl.removeChild(platEl.firstChild);
+    }
+    if (listEl) {
+      while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+    }
+    if (copyBtn) copyBtn.disabled = true;
+    if (csvBtn) csvBtn.disabled = true;
+  }
+
+  function setSanghaWaitlistLoading() {
+    var listEl = document.getElementById("sangha-subscribers-list");
+    if (!listEl) return;
+    while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+    var p = document.createElement("p");
+    p.className = "empty-hint";
+    p.textContent = "Loading waitlist…";
+    listEl.appendChild(p);
+  }
+
+  function renderSanghaWaitlist(payload) {
+    state.lastSanghaWaitlist = payload;
+    syncSanghaScopeButtons();
+
+    var winInfo = computeRangeWindow(state.range);
+    var total = Math.max(0, Number((payload && payload.total) || 0));
+    var winCount = Math.max(0, Number((payload && payload.window_count) || 0));
+    var isWindowScope = state.sanghaScope === "window";
+
+    var totalLabelEl = document.getElementById("sangha-kpi-total-label");
+    var totalEl = document.getElementById("sangha-kpi-total");
+    var winLabelEl = document.getElementById("sangha-kpi-window-label");
+    var winEl = document.getElementById("sangha-kpi-window");
+    var sumEl = document.getElementById("sangha-waitlist-summary");
+    var platScopeEl = document.getElementById("sangha-platform-scope-label");
+    var platListEl = document.getElementById("sangha-platform-list");
+    var subHeadingEl = document.getElementById("sangha-subscribers-heading");
+    var subCountEl = document.getElementById("sangha-subscribers-count");
+    var subListEl = document.getElementById("sangha-subscribers-list");
+    var copyBtn = document.getElementById("sangha-copy-bcc-btn");
+    var csvBtn = document.getElementById("sangha-export-csv-btn");
+
+    if (totalLabelEl) {
+      totalLabelEl.textContent = state.audience === "owner" ? "Owner tests" : "Total signups";
+    }
+    if (totalEl) totalEl.textContent = total.toLocaleString();
+    if (winLabelEl) winLabelEl.textContent = winInfo.label;
+    if (winEl) winEl.textContent = winCount.toLocaleString();
+    if (sumEl) {
+      sumEl.textContent =
+        total.toLocaleString() +
+        (total === 1 ? " signup" : " signups") +
+        " · +" +
+        winCount.toLocaleString() +
+        " in " +
+        winInfo.label.toLowerCase();
+    }
+    if (platScopeEl) {
+      platScopeEl.textContent = isWindowScope ? winInfo.label : "All time";
+    }
+
+    var platCounts = isWindowScope
+      ? ((payload && payload.window_by_platform) || (payload && payload.by_platform) || {})
+      : ((payload && payload.by_platform) || {});
+    var platDenominator = isWindowScope ? winCount : total;
+    var platItems = SANGHA_PLATFORM_META
+      .map(function (m) {
+        return { label: m.label, icon: m.icon, count: Math.max(0, Number(platCounts[m.key] || 0)) };
+      })
+      .filter(function (x) { return x.count > 0; })
+      .sort(function (a, b) { return b.count - a.count; });
+
+    if (platListEl) {
+      renderBreakdownRows(
+        platListEl,
+        platItems,
+        platDenominator,
+        isWindowScope
+          ? "No setup selections in " + winInfo.label.toLowerCase() + "."
+          : "No setup selections recorded yet."
+      );
+    }
+
+    var activeSignups = getFilteredSanghaSignups(payload);
+    var isAuthed = Boolean(payload && payload.authenticated && session);
+
+    if (subHeadingEl) {
+      subHeadingEl.textContent = isWindowScope
+        ? ("Subscribers (" + winInfo.label.toLowerCase() + ")")
+        : "Subscribers (all time)";
+    }
+    if (subCountEl) {
+      subCountEl.textContent = isAuthed
+        ? (activeSignups.length.toLocaleString() + (activeSignups.length === 1 ? " email" : " emails"))
+        : "Owner sign-in required";
+    }
+
+    if (copyBtn) copyBtn.disabled = !isAuthed || activeSignups.length === 0;
+    if (csvBtn) csvBtn.disabled = !isAuthed || activeSignups.length === 0;
+
+    if (!subListEl) return;
+    while (subListEl.firstChild) subListEl.removeChild(subListEl.firstChild);
+
+    if (!isAuthed) {
+      var lockHint = document.createElement("p");
+      lockHint.className = "empty-hint";
+      lockHint.textContent = "Sign in as Owner to view subscriber emails and export the waitlist.";
+      subListEl.appendChild(lockHint);
+      return;
+    }
+
+    if (activeSignups.length === 0) {
+      var emptyP = document.createElement("p");
+      emptyP.className = "empty-hint";
+      emptyP.textContent = state.audience === "owner"
+        ? "No owner test signups in this view."
+        : (isWindowScope
+            ? "No visitor early-access signups in " + winInfo.label.toLowerCase() + "."
+            : "No visitor early-access signups yet.");
+      subListEl.appendChild(emptyP);
+      return;
+    }
+
+    activeSignups.forEach(function (item) {
+      var row = document.createElement("div");
+      row.className = "sangha-subscriber-row";
+
+      var left = document.createElement("div");
+      left.className = "sangha-sub-left";
+
+      var iconWrap = document.createElement("span");
+      iconWrap.className = "sangha-sub-icon";
+      var iconSpan = document.createElement("span");
+      iconSpan.className = "material-symbols-outlined";
+      iconSpan.setAttribute("aria-hidden", "true");
+      iconSpan.textContent = "mail";
+      iconWrap.appendChild(iconSpan);
+
+      var meta = document.createElement("div");
+      meta.className = "sangha-sub-meta";
+
+      var emailStr = String((item && item.email) || "").trim();
+      var emailLink = document.createElement("a");
+      emailLink.className = "sangha-sub-email";
+      emailLink.href =
+        "mailto:" +
+        encodeURIComponent(emailStr) +
+        "?subject=" +
+        encodeURIComponent("Sangha Looper — Early Access");
+      emailLink.textContent = emailStr;
+
+      var detail = document.createElement("div");
+      detail.className = "sangha-sub-detail";
+      var detailParts = [];
+      if (item && item.country) detailParts.push(String(item.country));
+      if (item && item.created_at) detailParts.push(formatHotlistEventTime(item.created_at));
+      detail.textContent = detailParts.join(" · ") || "Sangha Looper";
+
+      meta.appendChild(emailLink);
+      meta.appendChild(detail);
+      left.appendChild(iconWrap);
+      left.appendChild(meta);
+
+      var right = document.createElement("div");
+      right.className = "sangha-sub-right";
+
+      var pill = document.createElement("span");
+      var hasPlat = Boolean(item && item.platform);
+      pill.className = hasPlat ? "sangha-setup-pill" : "sangha-setup-pill is-unspecified";
+      pill.textContent = hasPlat ? formatSanghaPlatformLabel(item.platform) : "No setup chosen";
+      right.appendChild(pill);
+
+      row.appendChild(left);
+      row.appendChild(right);
+      subListEl.appendChild(row);
+    });
+  }
+
+  async function loadSanghaWaitlist(expectedSeq, forceRefresh) {
+    if (!syncSanghaWaitlistVisibility()) return;
+    if (!session) {
+      clearSanghaWaitlistDom();
+      return;
+    }
+    var reqAudience = state.audience;
+    var reqRange = state.range;
+    if (!state.lastSanghaWaitlist || forceRefresh) {
+      setSanghaWaitlistLoading();
+    }
+    var apiBase = getMusicMapApiBase();
+    try {
+      var bearer = await deriveOwnerWaitlistBearer();
+      var headers = {};
+      if (bearer) {
+        headers.Authorization = "Bearer " + bearer;
+      }
+      var freshParam = forceRefresh ? "&fresh=1" : "";
+      var resp = await fetch(
+        apiBase +
+          "/api/sangha-waitlist?range=" +
+          encodeURIComponent(reqRange) +
+          "&audience=" +
+          encodeURIComponent(reqAudience) +
+          freshParam,
+        {
+          method: "GET",
+          mode: "cors",
+          credentials: "omit",
+          cache: forceRefresh ? "no-store" : "default",
+          headers: headers
+        }
+      );
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      var json = await resp.json();
+      if (expectedSeq !== state.loadSeq || reqAudience !== state.audience) return;
+      if (json && json.ok) {
+        renderSanghaWaitlist(json);
+        return;
+      }
+      throw new Error("Invalid waitlist payload");
+    } catch (_) {
+      try {
+        var snap = await fetchDecryptedSnapshot(Boolean(forceRefresh));
+        if (expectedSeq !== state.loadSeq || reqAudience !== state.audience) return;
+        var snapWl = reqAudience === "owner" ? (snap && snap.sanghaWaitlistOwner) : (snap && snap.sanghaWaitlist);
+        if (snapWl && typeof snapWl === "object") {
+          var snapAuth = Boolean(snapWl.authenticated && session);
+          var sinceMs = Date.now() - (reqRange === "today" ? 86400000 : reqRange === "30d" ? 30 * 86400000 : reqRange === "90d" ? 90 * 86400000 : 7 * 86400000);
+          var sinceIso = new Date(sinceMs).toISOString().replace(/\.\d{3}Z$/, "Z");
+          var rawSignups = snapAuth && Array.isArray(snapWl.signups) ? snapWl.signups : [];
+          var mappedSignups = rawSignups.map(function (s) {
+            return Object.assign({}, s, {
+              in_window: String((s && s.created_at) || "") >= sinceIso
+            });
+          });
+          var winByPlat = { macos: 0, windows: 0, ios: 0, ableton: 0, unspecified: 0 };
+          var winCnt = 0;
+          if (snapAuth) {
+            mappedSignups.forEach(function (s) {
+              if (!s.in_window) return;
+              winCnt++;
+              var pk = String((s && s.platform) || "").toLowerCase();
+              if (Object.prototype.hasOwnProperty.call(winByPlat, pk) && pk !== "unspecified") {
+                winByPlat[pk]++;
+              } else {
+                winByPlat.unspecified++;
+              }
+            });
+          } else {
+            var rangeEntry = snapWl.by_range && snapWl.by_range[reqRange];
+            winCnt = rangeEntry && rangeEntry.window_count != null
+              ? Number(rangeEntry.window_count)
+              : Number(snapWl.window_count != null ? snapWl.window_count : (snapWl.total || 0));
+            winByPlat = (rangeEntry && rangeEntry.window_by_platform) || snapWl.window_by_platform || snapWl.by_platform || {};
+          }
+          renderSanghaWaitlist({
+            ok: true,
+            authenticated: snapAuth,
+            audience: reqAudience,
+            range: reqRange,
+            total: Number(snapWl.total != null ? snapWl.total : mappedSignups.length),
+            window_count: winCnt,
+            by_platform: snapWl.by_platform || {},
+            window_by_platform: winByPlat,
+            signups: mappedSignups
+          });
+          return;
+        }
+      } catch (_snapErr) {}
+      if (expectedSeq !== state.loadSeq || reqAudience !== state.audience) return;
+      renderSanghaWaitlist({
+        ok: true,
+        authenticated: false,
+        audience: reqAudience,
+        range: reqRange,
+        total: 0,
+        window_count: 0,
+        by_platform: {},
+        window_by_platform: {},
+        signups: []
+      });
+    }
+  }
+
+  async function copySanghaBccEmails() {
+    if (!session || !state.lastSanghaWaitlist || !state.lastSanghaWaitlist.authenticated) return;
+    var rows = getFilteredSanghaSignups(state.lastSanghaWaitlist);
+    var seen = Object.create(null);
+    var emails = [];
+    rows.forEach(function (r) {
+      var e = String((r && r.email) || "").trim();
+      var norm = e.toLowerCase();
+      if (e && !seen[norm]) {
+        seen[norm] = true;
+        emails.push(e);
+      }
+    });
+    if (emails.length === 0) return;
+
+    var text = emails.join(", ");
+    var copiedOk = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copiedOk = true;
+      } catch (_) {}
+    }
+    if (!copiedOk) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "readonly");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        copiedOk = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (_) {}
+    }
+
+    var btn = document.getElementById("sangha-copy-bcc-btn");
+    var icon = document.getElementById("sangha-copy-bcc-icon");
+    var lbl = document.getElementById("sangha-copy-bcc-label");
+    if (btn && lbl && copiedOk) {
+      btn.classList.add("is-copied");
+      if (icon) icon.textContent = "check";
+      lbl.textContent = "Copied " + emails.length + (emails.length === 1 ? " email" : " emails");
+      if (copyBccTimer) clearTimeout(copyBccTimer);
+      copyBccTimer = setTimeout(function () {
+        btn.classList.remove("is-copied");
+        if (icon) icon.textContent = "content_copy";
+        lbl.textContent = "Copy BCC emails";
+      }, 2200);
+    }
+  }
+
+  function escapeCsvCell(val) {
+    var s = String(val == null ? "" : val).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = "'" + s;
+    }
+    if (/[",\n]/.test(s)) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  }
+
+  function exportSanghaCsv() {
+    if (!session || !state.lastSanghaWaitlist || !state.lastSanghaWaitlist.authenticated) return;
+    var rows = getFilteredSanghaSignups(state.lastSanghaWaitlist);
+    if (rows.length === 0) return;
+
+    var lines = ["email,setup,country,created_at,audience"];
+    rows.forEach(function (r) {
+      lines.push(
+        [
+          escapeCsvCell(r.email || ""),
+          escapeCsvCell(r.platform ? formatSanghaPlatformLabel(r.platform) : ""),
+          escapeCsvCell(r.country || ""),
+          escapeCsvCell(r.created_at || ""),
+          escapeCsvCell(r.is_owner ? "owner" : "visitor")
+        ].join(",")
+      );
+    });
+
+    var csvText = lines.join("\r\n") + "\r\n";
+    var blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "sangha-early-access-waitlist-" + formatLocalYmd(new Date()) + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
+  // --------------------------------------------------------------------------
   // Zone C Page Detail Drawer & Account Popover (3-Way Dismissal)
   // --------------------------------------------------------------------------
   function openPageDrawer(page, data) {
@@ -3396,7 +3857,10 @@
       syncAudienceModeUI();
       setKpisLoading();
       try {
-        await loadMusicMapHotlist(seq, Boolean(forceRefresh));
+        await Promise.all([
+          loadMusicMapHotlist(seq, Boolean(forceRefresh)),
+          loadSanghaWaitlist(seq, Boolean(forceRefresh))
+        ]);
         if (seq === state.loadSeq) {
           var syncLabelOwner = document.getElementById("sync-status-label");
           if (syncLabelOwner) {
@@ -3428,6 +3892,7 @@
       setAllPanelsLoading();
     }
     loadMusicMapHotlist(seq, Boolean(forceRefresh));
+    loadSanghaWaitlist(seq, Boolean(forceRefresh));
 
     try {
       if (state.liveBlocked && !forceRefresh) {
@@ -3504,6 +3969,11 @@
         if (res && Number(res.migrated_events || 0) > 0 && session) {
           loadMusicMapHotlist(state.loadSeq, true);
         }
+        if (res && Number(res.migrated_waitlist || 0) > 0 && session) {
+          loadSanghaWaitlist(state.loadSeq, true);
+        } else if (session) {
+          loadSanghaWaitlist(state.loadSeq, true);
+        }
       });
     }
     loadAnalytics(false);
@@ -3519,9 +3989,11 @@
     state.lastDataSite = null;
     state.lastHotlist = null;
     state.lastPopular = null;
+    state.lastSanghaWaitlist = null;
     state.popmapHoverId = null;
     state.popmapPinnedId = null;
     state.loadSeq++;
+    clearSanghaWaitlistDom();
     try {
       localStorage.removeItem(SESSION_STORAGE_KEY);
       sessionStorage.removeItem(CACHE_STORAGE_KEY);
@@ -3673,6 +4145,7 @@
         state.audience = nextAud;
         state.lastHotlist = null;
         state.lastPopular = null;
+        state.lastSanghaWaitlist = null;
         state.popmapHoverId = null;
         state.popmapPinnedId = null;
         syncAudienceModeUI();
@@ -3690,6 +4163,7 @@
         if (session) {
           var seq = ++state.loadSeq;
           loadMusicMapHotlist(seq, true);
+          loadSanghaWaitlist(seq, true);
         }
       });
     }
@@ -3859,6 +4333,33 @@
         }
       });
     });
+
+    // Sangha Looper Waitlist scope tabs + Copy BCC emails + Export CSV
+    document.querySelectorAll("[data-sangha-scope]").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        var sc = tab.getAttribute("data-sangha-scope");
+        if (!sc || sc === state.sanghaScope) return;
+        state.sanghaScope = sc;
+        syncSanghaScopeButtons();
+        if (state.lastSanghaWaitlist) {
+          renderSanghaWaitlist(state.lastSanghaWaitlist);
+        }
+      });
+    });
+
+    var copyBccBtn = document.getElementById("sangha-copy-bcc-btn");
+    if (copyBccBtn) {
+      copyBccBtn.addEventListener("click", function () {
+        copySanghaBccEmails();
+      });
+    }
+
+    var exportCsvBtn = document.getElementById("sangha-export-csv-btn");
+    if (exportCsvBtn) {
+      exportCsvBtn.addEventListener("click", function () {
+        exportSanghaCsv();
+      });
+    }
 
     // Per-page filter input + inline clear button
     var filterInput = document.getElementById("page-filter-input");

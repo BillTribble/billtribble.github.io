@@ -202,6 +202,11 @@ def encrypt_snapshot(snapshot_obj: dict, aes_key: bytes, token: str) -> dict:
     key_b64 = base64.b64encode(aes_key).decode("ascii")
     if token in serialized or key_b64 in serialized:
         raise RuntimeError("Refusing to write snapshot containing secret material.")
+    sangha_wl = snapshot_obj.get("sanghaWaitlist") or {}
+    for s_row in sangha_wl.get("signups") or []:
+        em = str((s_row or {}).get("email") or "").strip()
+        if em and em in serialized:
+            raise RuntimeError("Refusing to write snapshot containing plaintext waitlist email.")
     return envelope
 
 
@@ -243,7 +248,71 @@ def main() -> int:
     ).strip().rstrip("/")
     music_map_hotlist = None
     music_map_popular: dict[str, dict] = {}
+    sangha_waitlist = None
+    sangha_waitlist_owner = None
     if music_map_api:
+        owner_wl_bearer = (os.environ.get("STATS_OWNER_AUTH_TOKEN") or "").strip()
+        if not owner_wl_bearer and token:
+            owner_wl_bearer = hashlib.sha256(
+                f"bt-stats-owner-waitlist-v1:{token}".encode("utf-8")
+            ).hexdigest()
+
+        for aud_key in ("visitors", "owner"):
+            try:
+                sw_headers = {
+                    "Accept": "application/json",
+                    "User-Agent": "billtribble-stats-snapshot/1.0",
+                }
+                if owner_wl_bearer:
+                    sw_headers["Authorization"] = f"Bearer {owner_wl_bearer}"
+                sw_req = urllib.request.Request(
+                    f"{music_map_api}/api/sangha-waitlist?range=all&audience={aud_key}",
+                    method="GET",
+                    headers=sw_headers,
+                )
+                with urllib.request.urlopen(sw_req, timeout=15) as sw_resp:
+                    sw_parsed = json.loads(sw_resp.read().decode("utf-8"))
+                if isinstance(sw_parsed, dict) and sw_parsed.get("ok"):
+                    is_auth = bool(sw_parsed.get("authenticated"))
+                    by_range: dict[str, dict] = {}
+                    if not is_auth:
+                        for wl_range in ("today", "7d", "30d", "90d"):
+                            try:
+                                r_req = urllib.request.Request(
+                                    f"{music_map_api}/api/sangha-waitlist?range={wl_range}&audience={aud_key}",
+                                    method="GET",
+                                    headers={
+                                        "Accept": "application/json",
+                                        "User-Agent": "billtribble-stats-snapshot/1.0",
+                                    },
+                                )
+                                with urllib.request.urlopen(r_req, timeout=10) as r_resp:
+                                    r_parsed = json.loads(r_resp.read().decode("utf-8"))
+                                if isinstance(r_parsed, dict) and r_parsed.get("ok"):
+                                    by_range[wl_range] = {
+                                        "window_count": int(r_parsed.get("window_count") or 0),
+                                        "window_by_platform": r_parsed.get("window_by_platform") or {},
+                                    }
+                            except Exception:
+                                pass
+                    normalized_wl = {
+                        "ok": True,
+                        "authenticated": is_auth,
+                        "audience": aud_key,
+                        "range": "all",
+                        "total": int(sw_parsed.get("total") or 0),
+                        "window_count": int(sw_parsed.get("window_count") or 0),
+                        "by_platform": sw_parsed.get("by_platform") or {},
+                        "window_by_platform": sw_parsed.get("window_by_platform") or {},
+                        "signups": sw_parsed.get("signups") if is_auth and isinstance(sw_parsed.get("signups"), list) else [],
+                        "by_range": by_range,
+                    }
+                    if aud_key == "owner":
+                        sangha_waitlist_owner = normalized_wl
+                    else:
+                        sangha_waitlist = normalized_wl
+            except Exception as exc:
+                print(f"Warning: Sangha waitlist snapshot ({aud_key}) skipped: {exc}", file=sys.stderr)
         try:
             mm_req = urllib.request.Request(
                 f"{music_map_api}/api/hotlist?range=all",
@@ -289,6 +358,8 @@ def main() -> int:
         "ranges": ranges_payload,
         "musicMapHotlist": music_map_hotlist,
         "musicMapPopular": music_map_popular or None,
+        "sanghaWaitlist": sangha_waitlist,
+        "sanghaWaitlistOwner": sangha_waitlist_owner,
     }
 
     envelope = encrypt_snapshot(snapshot_obj, aes_key, token)

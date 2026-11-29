@@ -25,7 +25,7 @@
       if (dark) document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261125b">
+  <link rel="stylesheet" href="./styles.css?v=20261129a">
 </head>
 <body>
   <div class="app-shell">
@@ -374,6 +374,64 @@
           </div>
         </article>
 
+        <!-- Sangha Looper — Early Access Waitlist (Cloudflare D1 + Owner-Gated PII) -->
+        <article class="card" id="sangha-waitlist-card" aria-labelledby="sangha-waitlist-heading">
+          <div class="card-header sangha-waitlist-header">
+            <div class="card-title-group hotlist-title-wrap">
+              <h2 class="card-title" id="sangha-waitlist-heading">Sangha Looper — Early access waitlist</h2>
+              <span class="header-count" id="sangha-waitlist-summary"></span>
+              <a href="https://billtribble.github.io/Sangha-Looper/#early-access" target="_blank" rel="noopener noreferrer" class="inline-ext-link" id="sangha-open-link">
+                <span>Open Sangha Looper</span>
+                <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
+              </a>
+            </div>
+            <div class="sangha-waitlist-controls">
+              <nav class="m3-pill-tabs m3-connected-tabs" role="tablist" aria-label="Waitlist scope">
+                <button type="button" class="m3-pill-tab active" role="tab" aria-selected="true" data-sangha-scope="all">All signups</button>
+                <button type="button" class="m3-pill-tab" role="tab" aria-selected="false" data-sangha-scope="window" id="sangha-scope-window-btn">7d</button>
+              </nav>
+              <div class="sangha-waitlist-actions">
+                <button type="button" class="btn btn-tonal btn-compact" id="sangha-copy-bcc-btn" disabled>
+                  <span class="material-symbols-outlined" aria-hidden="true" id="sangha-copy-bcc-icon">content_copy</span>
+                  <span id="sangha-copy-bcc-label">Copy BCC emails</span>
+                </button>
+                <button type="button" class="btn btn-outlined btn-compact" id="sangha-export-csv-btn" disabled>
+                  <span class="material-symbols-outlined" aria-hidden="true">download</span>
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sangha-waitlist-bento" id="sangha-waitlist-body">
+            <div class="sangha-summary-well">
+              <div class="sangha-stat-pair">
+                <div class="sangha-stat-tile">
+                  <span class="kpi-label" id="sangha-kpi-total-label">Total signups</span>
+                  <div class="sangha-stat-num" id="sangha-kpi-total">0</div>
+                </div>
+                <div class="sangha-stat-tile">
+                  <span class="kpi-label" id="sangha-kpi-window-label">Last 7 days</span>
+                  <div class="sangha-stat-num" id="sangha-kpi-window">0</div>
+                </div>
+              </div>
+              <div class="hotlist-subhead">
+                <span class="kpi-label">Setup breakdown</span>
+                <span class="header-count" id="sangha-platform-scope-label">All time</span>
+              </div>
+              <div class="breakdown-list" id="sangha-platform-list"></div>
+            </div>
+
+            <div class="sangha-subscribers-col">
+              <div class="hotlist-subhead">
+                <span class="kpi-label" id="sangha-subscribers-heading">Subscribers</span>
+                <span class="header-count" id="sangha-subscribers-count"></span>
+              </div>
+              <div class="sangha-subscribers-list" id="sangha-subscribers-list"></div>
+            </div>
+          </div>
+        </article>
+
         <!-- Per-Page / Per-Project Breakdown -->
         <article class="card" id="pages-card">
           <div class="card-header">
@@ -474,6 +532,6 @@
 
   <div class="runtime-error-toast" id="runtime-error-toast" role="status" hidden></div>
 
-  <script src="./app.js?v=20261125c"></script>
+  <script src="./app.js?v=20261129a"></script>
 </body>
 </html>
