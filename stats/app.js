@@ -114,6 +114,50 @@
   var decryptedSnapshotCache = null;
   var catalogGeometryCache = null;
   var catalogGeometryPromise = null;
+  var cacheEpoch = 0;
+  var warmPrefetchTimer = null;
+  var ownerBearerCache = { token: "", bearer: "" };
+  var popmapPaletteCache = { light: null, dark: null };
+  var popmapBaseLayer = { canvas: null, key: "" };
+  var renderedVisitorPanelsSig = null;
+  var viewCache = {
+    gcMerged: Object.create(null),
+    popular: Object.create(null),
+    hotlist: Object.create(null),
+    waitlist: Object.create(null)
+  };
+  var inFlightFetches = {
+    gcMerged: Object.create(null),
+    popular: Object.create(null),
+    hotlist: Object.create(null),
+    waitlist: Object.create(null),
+    snapshot: null
+  };
+
+  function invalidateAllCaches(clearSessionStorage) {
+    if (warmPrefetchTimer) {
+      clearTimeout(warmPrefetchTimer);
+      warmPrefetchTimer = null;
+    }
+    cacheEpoch++;
+    memoryCache = {};
+    decryptedSnapshotCache = null;
+    renderedVisitorPanelsSig = null;
+    viewCache.gcMerged = Object.create(null);
+    viewCache.popular = Object.create(null);
+    viewCache.hotlist = Object.create(null);
+    viewCache.waitlist = Object.create(null);
+    inFlightFetches.gcMerged = Object.create(null);
+    inFlightFetches.popular = Object.create(null);
+    inFlightFetches.hotlist = Object.create(null);
+    inFlightFetches.waitlist = Object.create(null);
+    inFlightFetches.snapshot = null;
+    if (clearSessionStorage) {
+      try {
+        sessionStorage.removeItem(CACHE_STORAGE_KEY);
+      } catch (_) {}
+    }
+  }
   var popmapScreenNodes = [];
   var POPMAP_MIN_ZOOM = 1;
   var POPMAP_MAX_ZOOM = 10;
@@ -146,6 +190,9 @@
     } else {
       document.documentElement.removeAttribute("data-theme");
     }
+    popmapPaletteCache.light = null;
+    popmapPaletteCache.dark = null;
+    popmapBaseLayer.key = "";
     var icon = document.getElementById("theme-toggle-icon");
     var btn = document.getElementById("theme-toggle-btn");
     if (!icon || !btn) return;
@@ -299,30 +346,48 @@
     if (!forceRefresh && decryptedSnapshotCache) {
       return decryptedSnapshotCache;
     }
-    var resp = await fetch(SNAPSHOT_PATH, {
-      method: "GET",
-      credentials: "same-origin",
-      cache: forceRefresh ? "no-store" : "default"
-    });
-    if (!resp.ok) {
-      throw new Error("Failed to fetch");
+    if (!forceRefresh && inFlightFetches.snapshot) {
+      return inFlightFetches.snapshot;
     }
-    var envelope = await resp.json();
-    if (!envelope || !envelope.iv || !envelope.ct) {
-      throw new Error("Invalid snapshot envelope.");
+    var reqEpoch = cacheEpoch;
+    var p = (async function () {
+      var resp = await fetch(SNAPSHOT_PATH, {
+        method: "GET",
+        credentials: "same-origin",
+        cache: forceRefresh ? "no-store" : "default"
+      });
+      if (!resp.ok) {
+        throw new Error("Failed to fetch");
+      }
+      var envelope = await resp.json();
+      if (!envelope || !envelope.iv || !envelope.ct) {
+        throw new Error("Invalid snapshot envelope.");
+      }
+      var aesKey = await resolveSnapshotAesKey(envelope);
+      var plainBuf = await window.crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: base64ToBytes(envelope.iv) },
+        aesKey,
+        base64ToBytes(envelope.ct)
+      );
+      var parsed = JSON.parse(new TextDecoder().decode(plainBuf));
+      if (!parsed || !parsed.ranges) {
+        throw new Error("Invalid snapshot payload.");
+      }
+      if (reqEpoch === cacheEpoch) {
+        decryptedSnapshotCache = parsed;
+      }
+      return parsed;
+    })();
+    if (!forceRefresh) {
+      inFlightFetches.snapshot = p;
     }
-    var aesKey = await resolveSnapshotAesKey(envelope);
-    var plainBuf = await window.crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: base64ToBytes(envelope.iv) },
-      aesKey,
-      base64ToBytes(envelope.ct)
-    );
-    var parsed = JSON.parse(new TextDecoder().decode(plainBuf));
-    if (!parsed || !parsed.ranges) {
-      throw new Error("Invalid snapshot payload.");
+    try {
+      return await p;
+    } finally {
+      if (inFlightFetches.snapshot === p) {
+        inFlightFetches.snapshot = null;
+      }
     }
-    decryptedSnapshotCache = parsed;
-    return parsed;
   }
 
   // --------------------------------------------------------------------------
@@ -412,18 +477,29 @@
     );
   }
 
+  var cachedTzId = "";
+  var shortZoneFmt = null;
+  var updatedTimeFmt = null;
+  var utcDayShortFmt = null;
+  var eventTimeFmt = null;
+
   function getLocalTimeZoneId() {
+    if (cachedTzId) return cachedTzId;
     try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      cachedTzId = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     } catch (_) {
-      return "UTC";
+      cachedTzId = "UTC";
     }
+    return cachedTzId;
   }
 
   function getLocalShortZone(dateObj) {
     var target = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date();
     try {
-      var parts = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(target);
+      if (!shortZoneFmt) {
+        shortZoneFmt = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" });
+      }
+      var parts = shortZoneFmt.formatToParts(target);
       for (var i = 0; i < parts.length; i++) {
         if (parts[i].type === "timeZoneName" && parts[i].value) {
           return parts[i].value;
@@ -445,11 +521,14 @@
   function formatLocalUpdatedTime(dateObj) {
     var target = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date();
     try {
-      return new Intl.DateTimeFormat(undefined, {
-        hour: "numeric",
-        minute: "2-digit",
-        timeZoneName: "short"
-      }).format(target);
+      if (!updatedTimeFmt) {
+        updatedTimeFmt = new Intl.DateTimeFormat(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+          timeZoneName: "short"
+        });
+      }
+      return updatedTimeFmt.format(target);
     } catch (_) {
       return target.toTimeString().slice(0, 5) + " " + getLocalShortZone(target);
     }
@@ -563,15 +642,15 @@
     } catch (_) {}
   }
 
-  function buildBundleCacheKey(siteObj, win) {
-    return siteObj.code + ":" + state.range + ":" + getLocalTimeZoneId() + ":" + win.minDay;
+  function buildBundleCacheKey(siteObj, win, rangeKey) {
+    return siteObj.code + ":" + (rangeKey || state.range) + ":" + getLocalTimeZoneId() + ":" + win.minDay;
   }
 
-  function readCachedSiteBundle(siteObj, win, forceRefresh) {
+  function readCachedSiteBundle(siteObj, win, forceRefresh, rangeKey) {
     if (forceRefresh) return null;
-    var cacheKey = buildBundleCacheKey(siteObj, win);
+    var cacheKey = buildBundleCacheKey(siteObj, win, rangeKey);
     var mem = memoryCache[cacheKey];
-    if (mem && Date.now() - mem.ts < CACHE_TTL_MS) return mem.data;
+    if (mem && mem.data) return mem.data;
     var persisted = readSessionCache()[cacheKey];
     if (persisted && Date.now() - persisted.ts < CACHE_TTL_MS) {
       memoryCache[cacheKey] = persisted;
@@ -580,7 +659,9 @@
     return null;
   }
 
-  async function fetchSitesTwoPhase(targetSites, win, token, forceRefresh, onTotalsReady) {
+  async function fetchSitesTwoPhase(targetSites, win, token, forceRefresh, onTotalsReady, rangeKey) {
+    var effRange = rangeKey || state.range;
+    var reqEpoch = cacheEpoch;
     var qs = "start=" + encodeURIComponent(win.startIso) + "&end=" + encodeURIComponent(win.endIso);
     var slots = [];
 
@@ -588,7 +669,7 @@
     // while Breakdown panels remain cleanly in their Loading… spinner state.
     for (var i = 0; i < targetSites.length; i++) {
       var siteObj = targetSites[i];
-      var cached = readCachedSiteBundle(siteObj, win, forceRefresh);
+      var cached = readCachedSiteBundle(siteObj, win, forceRefresh, effRange);
       if (cached) {
         slots.push({ siteObj: siteObj, complete: true, bundle: cached });
         continue;
@@ -614,7 +695,9 @@
           locations: [],
           sizes: []
         };
-        saveBundleCache(buildBundleCacheKey(siteObj, win), emptyBundle);
+        if (reqEpoch === cacheEpoch) {
+          saveBundleCache(buildBundleCacheKey(siteObj, win, effRange), emptyBundle);
+        }
         slots.push({ siteObj: siteObj, complete: true, bundle: emptyBundle });
       } else {
         var hitsResp = await scheduleApiFetch(base + "stats/hits?" + qs + "&limit=50", token);
@@ -666,15 +749,16 @@
         sizes: sizesResp.stats || []
       };
       slot.complete = true;
-      saveBundleCache(buildBundleCacheKey(slot.siteObj, win), slot.bundle);
+      if (reqEpoch === cacheEpoch) {
+        saveBundleCache(buildBundleCacheKey(slot.siteObj, win, effRange), slot.bundle);
+      }
     }
 
     return mergeBundles(slots.map(function (s) { return s.bundle; }), win);
   }
 
-  async function loadMergedFromSnapshot(targetSites, localWin, forceRefresh) {
-    var snap = await fetchDecryptedSnapshot(forceRefresh);
-    var rangeEntry = snap.ranges && snap.ranges[state.range];
+  function buildMergedFromSnapshotObj(snap, targetSites, rangeKey, localWin) {
+    var rangeEntry = snap && snap.ranges && snap.ranges[rangeKey];
     if (!rangeEntry || !rangeEntry.bundles) {
       throw new Error("Missing range in snapshot.");
     }
@@ -715,6 +799,112 @@
     }
     merged.fromSnapshot = true;
     return merged;
+  }
+
+  async function loadMergedFromSnapshot(targetSites, localWin, forceRefresh, rangeKey) {
+    var snap = await fetchDecryptedSnapshot(forceRefresh);
+    return buildMergedFromSnapshotObj(snap, targetSites, rangeKey || state.range, localWin);
+  }
+
+  function resolveTargetSites(siteKey) {
+    if (!session || !Array.isArray(session.sites)) return [];
+    return siteKey === "all"
+      ? session.sites
+      : session.sites.filter(function (s) { return s.code === siteKey; });
+  }
+
+  function getCachedGcMergedSync(siteKey, rangeKey) {
+    var mergedKey = siteKey + ":" + rangeKey;
+    if (viewCache.gcMerged[mergedKey]) {
+      return viewCache.gcMerged[mergedKey].data;
+    }
+    var targetSites = resolveTargetSites(siteKey);
+    if (!targetSites.length) return null;
+    var win = computeRangeWindow(rangeKey);
+    if (!state.liveBlocked) {
+      var bundles = [];
+      for (var i = 0; i < targetSites.length; i++) {
+        var b = readCachedSiteBundle(targetSites[i], win, false, rangeKey);
+        if (!b) {
+          bundles = null;
+          break;
+        }
+        bundles.push(b);
+      }
+      if (bundles) {
+        var mergedLive = mergeBundles(bundles, win);
+        viewCache.gcMerged[mergedKey] = { data: mergedLive, fetchedAt: mergedLive.fetchedAt };
+        return mergedLive;
+      }
+    }
+    if (state.liveBlocked && decryptedSnapshotCache) {
+      try {
+        var mergedSnap = buildMergedFromSnapshotObj(decryptedSnapshotCache, targetSites, rangeKey, win);
+        viewCache.gcMerged[mergedKey] = { data: mergedSnap, fetchedAt: mergedSnap.fetchedAt };
+        return mergedSnap;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function fetchGcMergedDataset(siteKey, rangeKey, forceRefresh, onTotalsReady) {
+    var mergedKey = siteKey + ":" + rangeKey;
+    if (!forceRefresh) {
+      var syncHit = getCachedGcMergedSync(siteKey, rangeKey);
+      if (syncHit) return Promise.resolve(syncHit);
+      if (inFlightFetches.gcMerged[mergedKey]) {
+        return inFlightFetches.gcMerged[mergedKey];
+      }
+    }
+    var reqEpoch = cacheEpoch;
+    var win = computeRangeWindow(rangeKey);
+    var targetSites = resolveTargetSites(siteKey);
+
+    var p = (async function () {
+      if (state.liveBlocked && !forceRefresh) {
+        var snapMerged = await loadMergedFromSnapshot(targetSites, win, false, rangeKey);
+        if (reqEpoch === cacheEpoch) {
+          viewCache.gcMerged[mergedKey] = { data: snapMerged, fetchedAt: snapMerged.fetchedAt || new Date() };
+        }
+        return snapMerged;
+      }
+      try {
+        var liveMerged = await fetchSitesTwoPhase(
+          targetSites,
+          win,
+          session.token,
+          Boolean(forceRefresh),
+          onTotalsReady,
+          rangeKey
+        );
+        if (reqEpoch === cacheEpoch) {
+          viewCache.gcMerged[mergedKey] = { data: liveMerged, fetchedAt: liveMerged.fetchedAt || new Date() };
+        }
+        return liveMerged;
+      } catch (liveErr) {
+        if (liveErr && liveErr.isAuthError) {
+          throw liveErr;
+        }
+        if (liveErr && liveErr.isNetworkBlocked) {
+          state.liveBlocked = true;
+        }
+        var fallbackMerged = await loadMergedFromSnapshot(targetSites, win, Boolean(forceRefresh), rangeKey);
+        if (reqEpoch === cacheEpoch) {
+          viewCache.gcMerged[mergedKey] = { data: fallbackMerged, fetchedAt: fallbackMerged.fetchedAt || new Date() };
+        }
+        return fallbackMerged;
+      }
+    })();
+
+    if (!forceRefresh) {
+      inFlightFetches.gcMerged[mergedKey] = p;
+    }
+    p.finally(function () {
+      if (inFlightFetches.gcMerged[mergedKey] === p) {
+        delete inFlightFetches.gcMerged[mergedKey];
+      }
+    });
+    return p;
   }
 
   function saveBundleCache(key, data) {
@@ -972,11 +1162,14 @@
   function formatDayShort(dayStr) {
     var parts = dayStr.split("-").map(Number);
     var d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0));
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: "UTC",
-      month: "short",
-      day: "numeric"
-    }).format(d);
+    if (!utcDayShortFmt) {
+      utcDayShortFmt = new Intl.DateTimeFormat("en-US", {
+        timeZone: "UTC",
+        month: "short",
+        day: "numeric"
+      });
+    }
+    return utcDayShortFmt.format(d);
   }
 
   function formatLocalHour(hr, refDate) {
@@ -1570,6 +1763,7 @@
     state.lastData = null;
     state.lastDataRange = null;
     state.lastDataSite = null;
+    renderedVisitorPanelsSig = null;
     setKpisLoading();
 
     var syncLabel = document.getElementById("sync-status-label");
@@ -1611,6 +1805,7 @@
 
   function setAllPanelsError(message) {
     state.lastData = null;
+    renderedVisitorPanelsSig = null;
     var msg = message || "Failed to fetch";
 
     var syncLabel = document.getElementById("sync-status-label");
@@ -1829,7 +2024,19 @@
       if (topLinkEl) topLinkEl.hidden = true;
     }
 
-    // Main Trend Chart
+    // Main Trend Chart & Visitor-only Breakdowns (skip full DOM rebuild if already rendered for exact state)
+    if (
+      !breakdownsPending &&
+      renderedVisitorPanelsSig &&
+      renderedVisitorPanelsSig.data === data &&
+      renderedVisitorPanelsSig.rangeKey === state.lastDataRange &&
+      renderedVisitorPanelsSig.siteKey === state.lastDataSite &&
+      renderedVisitorPanelsSig.granularity === state.granularity &&
+      renderedVisitorPanelsSig.pageFilter === state.pageFilter
+    ) {
+      return;
+    }
+
     var chartState = document.getElementById("trend-chart-state");
     var trendSvg = document.getElementById("trend-chart-svg");
     var trendReadout = document.getElementById("trend-chart-readout");
@@ -1846,6 +2053,7 @@
 
     // If breakdowns are still queued/in-flight during Phase 1 streaming, keep those 5 panels spinning!
     if (breakdownsPending) {
+      renderedVisitorPanelsSig = null;
       [
         "referrers-list",
         "browsers-breakdown-list",
@@ -1857,6 +2065,14 @@
       });
       return;
     }
+
+    renderedVisitorPanelsSig = {
+      data: data,
+      rangeKey: state.lastDataRange,
+      siteKey: state.lastDataSite,
+      granularity: state.granularity,
+      pageFilter: state.pageFilter
+    };
 
     // Top Referrers
     var refsCountEl = document.getElementById("referrers-count-label");
@@ -2150,7 +2366,7 @@
     }
   }
 
-  function syncAudienceModeUI() {
+  function syncAudienceChrome() {
     var isOwnerMode = state.audience === "owner";
     document.querySelectorAll("[data-audience]").forEach(function (btn) {
       var active = btn.getAttribute("data-audience") === state.audience;
@@ -2205,13 +2421,6 @@
       if (subEl) {
         subEl.textContent = "Enrolled owner devices · " + win.label + " · Pageviews skipped in GoatCounter";
       }
-      renderOwnerKpisFromHotlist(state.lastHotlist);
-    } else if (state.lastData && state.lastDataRange === state.range && state.lastDataSite === state.site) {
-      renderDashboard(state.lastData, {
-        breakdownsPending: false,
-        rangeKey: state.lastDataRange,
-        siteKey: state.lastDataSite
-      });
     } else {
       var winVis = computeRangeWindow(state.range);
       var scopeVis = state.site === "all"
@@ -2221,9 +2430,79 @@
       if (subVis) {
         subVis.textContent = scopeVis + " · " + winVis.label + " · " + formatLocalZoneSubtitle(new Date());
       }
-      setAllPanelsLoading();
     }
     syncMusicMapCardsVisibility();
+    syncPopmapScopeButtons();
+  }
+
+  function syncAudienceModeUI() {
+    syncAudienceChrome();
+    if (state.audience === "owner") {
+      if (state.lastHotlist) {
+        renderOwnerKpisFromHotlist(state.lastHotlist);
+      }
+    } else if (state.lastData && state.lastDataRange === state.range && state.lastDataSite === state.site) {
+      renderDashboard(state.lastData, {
+        breakdownsPending: false,
+        rangeKey: state.lastDataRange,
+        siteKey: state.lastDataSite
+      });
+    } else {
+      setAllPanelsLoading();
+    }
+  }
+
+  function captureAudienceScrollAnchor(nextAud) {
+    if (typeof window === "undefined") return null;
+    var scrollY = window.scrollY || window.pageYOffset || 0;
+    var mapEngaged = isPopmapTransformed() || Boolean(state.popmapPinnedId) || Boolean(state.popmapHoverId);
+    if (scrollY <= 48 && !mapEngaged) {
+      return null;
+    }
+    var vh = window.innerHeight || 800;
+    var kpiGrid = document.querySelector(".kpi-focal-grid");
+    var kpiScrolledPast = kpiGrid ? (kpiGrid.getBoundingClientRect().bottom <= 72) : (scrollY > 280);
+
+    var popCard = document.getElementById("music-map-popularity-card");
+    var popRect = popCard && !popCard.hidden ? popCard.getBoundingClientRect() : null;
+    var popFocusedScroll = Boolean(
+      popRect && scrollY > 48 && popRect.top <= Math.max(260, vh * 0.45) && popRect.bottom > 80
+    );
+
+    if (!kpiScrolledPast && !mapEngaged && !popFocusedScroll) {
+      return null;
+    }
+
+    var nextShowsMusicMap = nextAud === "owner" || state.site !== "awake-in";
+    var nextShowsSangha = nextAud === "owner" || state.site === "all" || state.site === "billtribble";
+    var candidates = [];
+    if (nextShowsMusicMap) {
+      candidates.push(popCard);
+      candidates.push(document.getElementById("music-map-hotlist-card"));
+    }
+    if (nextShowsSangha) {
+      candidates.push(document.getElementById("sangha-waitlist-card"));
+    }
+
+    for (var i = 0; i < candidates.length; i++) {
+      var el = candidates[i];
+      if (!el || el.hidden) continue;
+      var r = el.getBoundingClientRect();
+      if (r.bottom > 80 && r.top < vh - 60) {
+        return { el: el, top: r.top };
+      }
+    }
+    return null;
+  }
+
+  function restoreAudienceScrollAnchor(anchor) {
+    if (!anchor || !anchor.el || anchor.el.hidden) return;
+    var afterTop = anchor.el.getBoundingClientRect().top;
+    var delta = afterTop - anchor.top;
+    if (Math.abs(delta) > 0.5) {
+      var curY = window.scrollY || window.pageYOffset || 0;
+      window.scrollTo(0, Math.max(0, Math.round(curY + delta)));
+    }
   }
 
   function formatListenDuration(rawSec) {
@@ -2248,12 +2527,15 @@
     if (diffSec >= 60 && diffSec < 3600) return Math.floor(diffSec / 60) + "m ago";
     if (diffSec >= 3600 && diffSec < 86400) return Math.floor(diffSec / 3600) + "h ago";
     try {
-      return new Intl.DateTimeFormat(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit"
-      }).format(dt);
+      if (!eventTimeFmt) {
+        eventTimeFmt = new Intl.DateTimeFormat(undefined, {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit"
+        });
+      }
+      return eventTimeFmt.format(dt);
     } catch (_) {
       return formatLocalYmd(dt);
     }
@@ -2475,6 +2757,10 @@
   }
 
   function samplePopmapTokens() {
+    var activeTheme = resolveTheme();
+    if (popmapPaletteCache[activeTheme]) {
+      return popmapPaletteCache[activeTheme];
+    }
     var cs = getComputedStyle(document.documentElement);
     function tok(name, fb) {
       var v = (cs.getPropertyValue(name) || "").trim();
@@ -2484,8 +2770,8 @@
     for (var i = 0; i <= 10; i++) {
       clusters.push(tok("--md-sys-color-cluster-" + i, "rgb(14, 87, 208)"));
     }
-    return {
-      isDark: resolveTheme() === "dark",
+    var built = {
+      isDark: activeTheme === "dark",
       clusters: clusters,
       primary: tok("--md-sys-color-primary", "rgb(14, 87, 208)"),
       primaryContainer: tok("--md-sys-color-primary-container", "rgb(211, 227, 253)"),
@@ -2495,6 +2781,8 @@
       onSurfaceVariant: tok("--md-sys-color-on-surface-variant", "rgb(68, 71, 70)"),
       outlineVariant: tok("--md-sys-color-outline-variant", "rgb(196, 199, 197)")
     };
+    popmapPaletteCache[activeTheme] = built;
+    return built;
   }
 
   function getPopmapMetricValue(trackStat, metricKey) {
@@ -2790,15 +3078,20 @@
     canvas.hidden = false;
     if (zoomControls) zoomControls.hidden = false;
 
-    var rect = stage.getBoundingClientRect();
-    var cssW = Math.max(260, Math.round(rect.width || stage.clientWidth || 800));
-    var cssH = Math.max(220, Math.round(rect.height || stage.clientHeight || 356));
-    if (popmapCam.stageW > 0 && popmapCam.stageH > 0 && (popmapCam.stageW !== cssW || popmapCam.stageH !== cssH)) {
-      if (Math.abs(popmapCam.panX) > 0.5) popmapCam.panX *= cssW / popmapCam.stageW;
-      if (Math.abs(popmapCam.panY) > 0.5) popmapCam.panY *= cssH / popmapCam.stageH;
+    var cssW = popmapCam.stageW;
+    var cssH = popmapCam.stageH;
+    if (!cssW || !cssH || popmapCam.stageDirty) {
+      var rect = stage.getBoundingClientRect();
+      cssW = Math.max(260, Math.round(rect.width || stage.clientWidth || 800));
+      cssH = Math.max(220, Math.round(rect.height || stage.clientHeight || 356));
+      if (popmapCam.stageW > 0 && popmapCam.stageH > 0 && (popmapCam.stageW !== cssW || popmapCam.stageH !== cssH)) {
+        if (Math.abs(popmapCam.panX) > 0.5) popmapCam.panX *= cssW / popmapCam.stageW;
+        if (Math.abs(popmapCam.panY) > 0.5) popmapCam.panY *= cssH / popmapCam.stageH;
+      }
+      popmapCam.stageW = cssW;
+      popmapCam.stageH = cssH;
+      popmapCam.stageDirty = false;
     }
-    popmapCam.stageW = cssW;
-    popmapCam.stageH = cssH;
     clampPopmapCamera(cssW, cssH);
     syncPopmapZoomControlsUI();
 
@@ -2880,63 +3173,116 @@
       }
     }
 
-    // 1. Subtle constellation filaments (projected in vector camera space)
-    ctx.lineWidth = z > 1 ? Math.min(1.25, 0.8 * Math.pow(z, 0.15)) : 0.8;
-    ctx.strokeStyle = pal.outlineVariant;
-    ctx.globalAlpha = pal.isDark ? 0.16 : 0.22;
-    ctx.beginPath();
-    catalogGeometryCache.filaments.forEach(function (pair) {
-      var ax = (padX + pair[0].nx * plotW) * z + pxOff;
-      var ay = (padY + pair[0].ny * plotH) * z + pyOff;
-      var bx = (padX + pair[1].nx * plotW) * z + pxOff;
-      var by = (padY + pair[1].ny * plotH) * z + pyOff;
-      if ((ax < -32 && bx < -32) || (ax > cssW + 32 && bx > cssW + 32) ||
-          (ay < -32 && by < -32) || (ay > cssH + 32 && by > cssH + 32)) {
-        return;
-      }
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
-    });
-    ctx.stroke();
-
-    // 2. Background catalog silhouette dots (crisp vector circles separating cleanly with zoom)
-    var bgAlpha = (pal.isDark ? 0.30 : 0.24) + Math.min(0.22, (z - 1) * 0.045);
-    allMapped.forEach(function (e) {
-      if (e.metricVal > 0) return;
-      if (e.sx < -12 || e.sx > cssW + 12 || e.sy < -12 || e.sy > cssH + 12) return;
-      var cCol = pal.clusters[((e.node.clusterIdx % pal.clusters.length) + pal.clusters.length) % pal.clusters.length];
-      ctx.fillStyle = cCol;
-      ctx.globalAlpha = bgAlpha;
-      ctx.beginPath();
-      ctx.arc(e.sx, e.sy, e.radius, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    // 3. Subtle genre-island watermarks (anchored to world coordinates)
-    var islandFontPx = ((isMobile ? 10 : 11) + Math.min(2, (z - 1) * 0.35)).toFixed(1);
-    ctx.font = "500 " + islandFontPx + "px Inter, system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = pal.onSurfaceVariant;
-    ctx.globalAlpha = pal.isDark ? 0.44 : 0.48;
-    var islandBoxes = [];
-    catalogGeometryCache.islands.forEach(function (isl) {
-      if (!isl.label) return;
-      var baseIx = Math.max(padX + 26, Math.min(cssW - padX - 26, padX + isl.nx * plotW));
-      var baseIy = Math.max(padY + 10, Math.min(cssH - padY - 10, padY + isl.ny * plotH));
-      var ix = baseIx * z + pxOff;
-      var iy = baseIy * z + pyOff;
-      if (ix < -80 || ix > cssW + 80 || iy < -24 || iy > cssH + 24) return;
-      var tw = ctx.measureText(isl.label).width + 10;
-      var box = { x1: ix - tw / 2, y1: iy - 8, x2: ix + tw / 2, y2: iy + 8 };
-      var collides = islandBoxes.some(function (b) {
-        return !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2);
+    function paintBaseConstellation(bCtx) {
+      // 1. Subtle constellation filaments (projected in vector camera space)
+      bCtx.lineWidth = z > 1 ? Math.min(1.25, 0.8 * Math.pow(z, 0.15)) : 0.8;
+      bCtx.strokeStyle = pal.outlineVariant;
+      bCtx.globalAlpha = pal.isDark ? 0.16 : 0.22;
+      bCtx.beginPath();
+      catalogGeometryCache.filaments.forEach(function (pair) {
+        var ax = (padX + pair[0].nx * plotW) * z + pxOff;
+        var ay = (padY + pair[0].ny * plotH) * z + pyOff;
+        var bx = (padX + pair[1].nx * plotW) * z + pxOff;
+        var by = (padY + pair[1].ny * plotH) * z + pyOff;
+        if ((ax < -32 && bx < -32) || (ax > cssW + 32 && bx > cssW + 32) ||
+            (ay < -32 && by < -32) || (ay > cssH + 32 && by > cssH + 32)) {
+          return;
+        }
+        bCtx.moveTo(ax, ay);
+        bCtx.lineTo(bx, by);
       });
-      if (!collides) {
-        islandBoxes.push(box);
-        ctx.fillText(isl.label, ix, iy);
+      bCtx.stroke();
+
+      // 2. Background catalog silhouette dots (batched per cluster color)
+      var bgAlpha = (pal.isDark ? 0.30 : 0.24) + Math.min(0.22, (z - 1) * 0.045);
+      var baseRad = (isMobile ? 1.85 : 2.35) * bgRadScale;
+      var clusterBuckets = new Array(pal.clusters.length);
+      for (var bIdx = 0; bIdx < pal.clusters.length; bIdx++) {
+        clusterBuckets[bIdx] = [];
       }
-    });
+      for (var mIdx = 0; mIdx < allMapped.length; mIdx++) {
+        var e = allMapped[mIdx];
+        if (e.sx < -12 || e.sx > cssW + 12 || e.sy < -12 || e.sy > cssH + 12) continue;
+        var cBucket = ((e.node.clusterIdx % pal.clusters.length) + pal.clusters.length) % pal.clusters.length;
+        clusterBuckets[cBucket].push(e);
+      }
+      bCtx.globalAlpha = bgAlpha;
+      for (var cb = 0; cb < clusterBuckets.length; cb++) {
+        var list = clusterBuckets[cb];
+        if (!list.length) continue;
+        bCtx.fillStyle = pal.clusters[cb];
+        bCtx.beginPath();
+        for (var li = 0; li < list.length; li++) {
+          var dot = list[li];
+          bCtx.moveTo(dot.sx + baseRad, dot.sy);
+          bCtx.arc(dot.sx, dot.sy, baseRad, 0, Math.PI * 2);
+        }
+        bCtx.fill();
+      }
+
+      // 3. Subtle genre-island watermarks (anchored to world coordinates)
+      var islandFontPx = ((isMobile ? 10 : 11) + Math.min(2, (z - 1) * 0.35)).toFixed(1);
+      bCtx.font = "500 " + islandFontPx + "px Inter, system-ui, sans-serif";
+      bCtx.textAlign = "center";
+      bCtx.textBaseline = "middle";
+      bCtx.fillStyle = pal.onSurfaceVariant;
+      bCtx.globalAlpha = pal.isDark ? 0.44 : 0.48;
+      var islandBoxes = [];
+      catalogGeometryCache.islands.forEach(function (isl) {
+        if (!isl.label) return;
+        var baseIx = Math.max(padX + 26, Math.min(cssW - padX - 26, padX + isl.nx * plotW));
+        var baseIy = Math.max(padY + 10, Math.min(cssH - padY - 10, padY + isl.ny * plotH));
+        var ix = baseIx * z + pxOff;
+        var iy = baseIy * z + pyOff;
+        if (ix < -80 || ix > cssW + 80 || iy < -24 || iy > cssH + 24) return;
+        var tw = bCtx.measureText(isl.label).width + 10;
+        var box = { x1: ix - tw / 2, y1: iy - 8, x2: ix + tw / 2, y2: iy + 8 };
+        var collides = islandBoxes.some(function (b) {
+          return !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2);
+        });
+        if (!collides) {
+          islandBoxes.push(box);
+          bCtx.fillText(isl.label, ix, iy);
+        }
+      });
+    }
+
+    var cameraMoving = Boolean(popmapCam.tweenRaf) || canvas.classList.contains("is-interacting");
+    if (cameraMoving) {
+      paintBaseConstellation(ctx);
+    } else {
+      var baseKey =
+        cssW + ":" + cssH + ":" + dpr + ":" +
+        z.toFixed(4) + ":" + pxOff.toFixed(2) + ":" + pyOff.toFixed(2) + ":" +
+        (pal.isDark ? "d" : "l");
+      if (popmapBaseLayer.key !== baseKey || !popmapBaseLayer.canvas) {
+        if (!popmapBaseLayer.canvas) {
+          popmapBaseLayer.canvas = document.createElement("canvas");
+        }
+        var bCan = popmapBaseLayer.canvas;
+        var physW = Math.round(cssW * dpr);
+        var physH = Math.round(cssH * dpr);
+        if (bCan.width !== physW || bCan.height !== physH) {
+          bCan.width = physW;
+          bCan.height = physH;
+        }
+        var bCtx = bCan.getContext("2d");
+        if (bCtx) {
+          bCtx.save();
+          bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          bCtx.clearRect(0, 0, cssW, cssH);
+          paintBaseConstellation(bCtx);
+          bCtx.restore();
+          popmapBaseLayer.key = baseKey;
+        }
+      }
+      if (popmapBaseLayer.canvas && popmapBaseLayer.key === baseKey) {
+        ctx.globalAlpha = 1;
+        ctx.drawImage(popmapBaseLayer.canvas, 0, 0, cssW, cssH);
+      } else {
+        paintBaseConstellation(ctx);
+      }
+    }
 
     // 4. Active nodes (lowest -> highest so top tracks sit crisply on top)
     var explicitFocusId = state.popmapHoverId || state.popmapPinnedId;
@@ -3018,15 +3364,13 @@
 
     var placedCallouts = [];
     if (zoomControls && !zoomControls.hidden) {
-      var zcRect = zoomControls.getBoundingClientRect();
-      if (zcRect.width > 0 && zcRect.height > 0) {
-        placedCallouts.push({
-          x1: zcRect.left - rect.left - 6,
-          y1: zcRect.top - rect.top - 6,
-          x2: zcRect.right - rect.left + 6,
-          y2: zcRect.bottom - rect.top + 6
-        });
-      }
+      var zcWidth = isPopmapTransformed() ? 196 : 92;
+      placedCallouts.push({
+        x1: cssW - zcWidth - 20,
+        y1: cssH - 54,
+        x2: cssW,
+        y2: cssH
+      });
     }
 
     ctx.font = (isMobile ? "600 11px " : "600 11.5px ") + "Inter, system-ui, sans-serif";
@@ -3129,61 +3473,101 @@
     }
   }
 
-  async function loadMusicMapPopular(expectedSeq, forceRefresh) {
-    if (!syncMusicMapCardsVisibility()) return;
+  function fetchPopularDataset(reqAudience, effectiveRange, forceRefresh) {
+    var cacheKey = reqAudience + ":" + effectiveRange;
+    if (!forceRefresh && viewCache.popular[cacheKey]) {
+      return loadMusicMapCatalogGeometry().then(function () {
+        return viewCache.popular[cacheKey] ? viewCache.popular[cacheKey].data : null;
+      });
+    }
+    if (!forceRefresh && inFlightFetches.popular[cacheKey]) {
+      return inFlightFetches.popular[cacheKey];
+    }
+    var reqEpoch = cacheEpoch;
+    var apiBase = getMusicMapApiBase();
+    var p = (async function () {
+      var geomPromise = loadMusicMapCatalogGeometry();
+      var popPayload = null;
+      try {
+        var freshParam = forceRefresh ? "&fresh=1" : "";
+        var resp = await fetch(
+          apiBase +
+            "/api/popular?range=" +
+            encodeURIComponent(effectiveRange) +
+            "&limit=500&audience=" +
+            encodeURIComponent(reqAudience) +
+            freshParam,
+          {
+            method: "GET",
+            mode: "cors",
+            credentials: "omit",
+            cache: forceRefresh ? "no-store" : "default"
+          }
+        );
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        var json = await resp.json();
+        if (json && json.ok) {
+          popPayload = json;
+        }
+      } catch (_) {
+        if (reqAudience === "visitors") {
+          try {
+            var snap = await fetchDecryptedSnapshot(Boolean(forceRefresh));
+            if (snap && snap.musicMapPopular) {
+              popPayload = snap.musicMapPopular[effectiveRange] || snap.musicMapPopular.all || null;
+            }
+          } catch (_snapErr) {}
+        }
+      }
+
+      await geomPromise;
+      var normalized = popPayload || {
+        ok: true,
+        range: effectiveRange,
+        summary: { active_tracks: 0, plays: 0, stars: 0, downloads: 0 },
+        tracks: []
+      };
+      if (reqEpoch === cacheEpoch) {
+        viewCache.popular[cacheKey] = { data: normalized, fetchedAt: new Date() };
+      }
+      return normalized;
+    })();
+
+    if (!forceRefresh) {
+      inFlightFetches.popular[cacheKey] = p;
+    }
+    p.finally(function () {
+      if (inFlightFetches.popular[cacheKey] === p) {
+        delete inFlightFetches.popular[cacheKey];
+      }
+    });
+    return p;
+  }
+
+  function loadMusicMapPopular(expectedSeq, forceRefresh) {
+    if (!syncMusicMapCardsVisibility()) return Promise.resolve();
     syncPopmapScopeButtons();
-    if ((!state.lastPopular || forceRefresh) && !catalogGeometryCache) {
+    var effectiveRange = getEffectivePopmapRange();
+    var reqAudience = state.audience;
+    var cacheKey = reqAudience + ":" + effectiveRange;
+
+    if (!forceRefresh && viewCache.popular[cacheKey] && catalogGeometryCache) {
+      state.lastPopular = viewCache.popular[cacheKey].data;
+      paintPopularityCanvas();
+      return Promise.resolve();
+    }
+
+    if (!catalogGeometryCache) {
       setPopmapLoading();
     }
 
-    var effectiveRange = getEffectivePopmapRange();
-    var reqAudience = state.audience;
-    var apiBase = getMusicMapApiBase();
-    var geomPromise = loadMusicMapCatalogGeometry();
-
-    var popPayload = null;
-    try {
-      var freshParam = forceRefresh ? "&fresh=1" : "";
-      var resp = await fetch(
-        apiBase +
-          "/api/popular?range=" +
-          encodeURIComponent(effectiveRange) +
-          "&limit=500&audience=" +
-          encodeURIComponent(reqAudience) +
-          freshParam,
-        {
-          method: "GET",
-          mode: "cors",
-          credentials: "omit",
-          cache: forceRefresh ? "no-store" : "default"
-        }
-      );
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
-      var json = await resp.json();
-      if (json && json.ok) {
-        popPayload = json;
+    return fetchPopularDataset(reqAudience, effectiveRange, forceRefresh).then(function (data) {
+      if (expectedSeq !== state.loadSeq || reqAudience !== state.audience || effectiveRange !== getEffectivePopmapRange()) {
+        return;
       }
-    } catch (_) {
-      if (reqAudience === "visitors") {
-        try {
-          var snap = await fetchDecryptedSnapshot(Boolean(forceRefresh));
-          if (snap && snap.musicMapPopular) {
-            popPayload = snap.musicMapPopular[effectiveRange] || snap.musicMapPopular.all || null;
-          }
-        } catch (_snapErr) {}
-      }
-    }
-
-    await geomPromise;
-    if (expectedSeq !== state.loadSeq || reqAudience !== state.audience) return;
-
-    state.lastPopular = popPayload || {
-      ok: true,
-      range: effectiveRange,
-      summary: { active_tracks: 0, plays: 0, stars: 0, downloads: 0 },
-      tracks: []
-    };
-    paintPopularityCanvas();
+      state.lastPopular = data;
+      paintPopularityCanvas();
+    });
   }
 
   function setHotlistLoading() {
@@ -3523,56 +3907,98 @@
     }
   }
 
-  async function loadMusicMapHotlist(expectedSeq, forceRefresh) {
-    if (!syncMusicMapCardsVisibility()) return;
-    var reqAudience = state.audience;
-    loadMusicMapPopular(expectedSeq, forceRefresh);
-    if (!state.lastHotlist || forceRefresh) {
-      setHotlistLoading();
+  function fetchHotlistDataset(reqAudience, reqRange, forceRefresh) {
+    var cacheKey = reqAudience + ":" + reqRange;
+    if (!forceRefresh && viewCache.hotlist[cacheKey]) {
+      return Promise.resolve(viewCache.hotlist[cacheKey].data);
     }
+    if (!forceRefresh && inFlightFetches.hotlist[cacheKey]) {
+      return inFlightFetches.hotlist[cacheKey];
+    }
+    var reqEpoch = cacheEpoch;
     var apiBase = getMusicMapApiBase();
-    try {
-      var freshParam = forceRefresh ? "&fresh=1" : "";
-      var resp = await fetch(
-        apiBase +
-          "/api/hotlist?range=" +
-          encodeURIComponent(state.range) +
-          "&audience=" +
-          encodeURIComponent(reqAudience) +
-          freshParam,
-        {
-          method: "GET",
-          mode: "cors",
-          credentials: "omit",
-          cache: forceRefresh ? "no-store" : "default"
-        }
-      );
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
-      var json = await resp.json();
-      if (expectedSeq !== state.loadSeq || reqAudience !== state.audience) return;
-      if (json && json.ok) {
-        renderMusicMapHotlist(json);
-        return;
-      }
-      throw new Error("Invalid hotlist payload");
-    } catch (_) {
-      if (reqAudience === "visitors") {
-        try {
-          var snap = await fetchDecryptedSnapshot(Boolean(forceRefresh));
-          if (expectedSeq !== state.loadSeq || reqAudience !== state.audience) return;
-          if (snap && snap.musicMapHotlist) {
-            renderMusicMapHotlist(snap.musicMapHotlist);
-            return;
+    var p = (async function () {
+      try {
+        var freshParam = forceRefresh ? "&fresh=1" : "";
+        var resp = await fetch(
+          apiBase +
+            "/api/hotlist?range=" +
+            encodeURIComponent(reqRange) +
+            "&audience=" +
+            encodeURIComponent(reqAudience) +
+            freshParam,
+          {
+            method: "GET",
+            mode: "cors",
+            credentials: "omit",
+            cache: forceRefresh ? "no-store" : "default"
           }
-        } catch (_snapErr) {}
+        );
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        var json = await resp.json();
+        if (json && json.ok) {
+          if (reqEpoch === cacheEpoch) {
+            viewCache.hotlist[cacheKey] = { data: json, fetchedAt: new Date() };
+          }
+          return json;
+        }
+        throw new Error("Invalid hotlist payload");
+      } catch (_) {
+        if (reqAudience === "visitors") {
+          try {
+            var snap = await fetchDecryptedSnapshot(Boolean(forceRefresh));
+            if (snap && snap.musicMapHotlist) {
+              if (reqEpoch === cacheEpoch) {
+                viewCache.hotlist[cacheKey] = { data: snap.musicMapHotlist, fetchedAt: new Date() };
+              }
+              return snap.musicMapHotlist;
+            }
+          } catch (_snapErr) {}
+        }
+        var emptyHotlist = {
+          summary: { total_plays: 0, active_stars: 0, total_downloads: 0, total_requests: 0 },
+          top_tracks: [],
+          recent_events: []
+        };
+        if (reqEpoch === cacheEpoch) {
+          viewCache.hotlist[cacheKey] = { data: emptyHotlist, fetchedAt: new Date() };
+        }
+        return emptyHotlist;
       }
-      if (expectedSeq !== state.loadSeq || reqAudience !== state.audience) return;
-      renderMusicMapHotlist({
-        summary: { total_plays: 0, active_stars: 0, total_downloads: 0, total_requests: 0 },
-        top_tracks: [],
-        recent_events: []
-      });
+    })();
+
+    if (!forceRefresh) {
+      inFlightFetches.hotlist[cacheKey] = p;
     }
+    p.finally(function () {
+      if (inFlightFetches.hotlist[cacheKey] === p) {
+        delete inFlightFetches.hotlist[cacheKey];
+      }
+    });
+    return p;
+  }
+
+  function loadMusicMapHotlist(expectedSeq, forceRefresh) {
+    if (!syncMusicMapCardsVisibility()) return Promise.resolve();
+    var reqAudience = state.audience;
+    var reqRange = state.range;
+    var cacheKey = reqAudience + ":" + reqRange;
+    var popPromise = loadMusicMapPopular(expectedSeq, forceRefresh);
+
+    if (!forceRefresh && viewCache.hotlist[cacheKey]) {
+      renderMusicMapHotlist(viewCache.hotlist[cacheKey].data);
+      return popPromise;
+    }
+
+    setHotlistLoading();
+    if (reqAudience === "owner") {
+      setKpisLoading();
+    }
+    var hotPromise = fetchHotlistDataset(reqAudience, reqRange, forceRefresh).then(function (data) {
+      if (expectedSeq !== state.loadSeq || reqAudience !== state.audience || reqRange !== state.range) return;
+      renderMusicMapHotlist(data);
+    });
+    return Promise.all([popPromise, hotPromise]);
   }
 
   // --------------------------------------------------------------------------
@@ -3591,10 +4017,16 @@
     if (!session || !session.token || !window.crypto || !window.crypto.subtle) {
       return "";
     }
-    var rawBytes = new TextEncoder().encode("bt-stats-owner-waitlist-v1:" + String(session.token).trim());
+    var cleanTok = String(session.token).trim();
+    if (ownerBearerCache.token === cleanTok && ownerBearerCache.bearer) {
+      return ownerBearerCache.bearer;
+    }
+    var rawBytes = new TextEncoder().encode("bt-stats-owner-waitlist-v1:" + cleanTok);
     var digest = await window.crypto.subtle.digest("SHA-256", rawBytes);
     var arr = Array.from(new Uint8Array(digest));
-    return arr.map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+    var hex = arr.map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+    ownerBearerCache = { token: cleanTok, bearer: hex };
+    return hex;
   }
 
   function formatSanghaPlatformLabel(key) {
@@ -3804,110 +4236,149 @@
     });
   }
 
-  async function loadSanghaWaitlist(expectedSeq, forceRefresh) {
-    if (!syncSanghaWaitlistVisibility()) return;
+  function fetchWaitlistDataset(reqAudience, reqRange, forceRefresh) {
+    if (!session) return Promise.resolve(null);
+    var cacheKey = reqAudience + ":" + reqRange;
+    if (!forceRefresh && viewCache.waitlist[cacheKey]) {
+      return Promise.resolve(viewCache.waitlist[cacheKey].data);
+    }
+    if (!forceRefresh && inFlightFetches.waitlist[cacheKey]) {
+      return inFlightFetches.waitlist[cacheKey];
+    }
+    var reqEpoch = cacheEpoch;
+    var apiBase = getMusicMapApiBase();
+    var p = (async function () {
+      try {
+        var bearer = await deriveOwnerWaitlistBearer();
+        var headers = {};
+        if (bearer) {
+          headers.Authorization = "Bearer " + bearer;
+        }
+        var freshParam = forceRefresh ? "&fresh=1" : "";
+        var resp = await fetch(
+          apiBase +
+            "/api/sangha-waitlist?range=" +
+            encodeURIComponent(reqRange) +
+            "&audience=" +
+            encodeURIComponent(reqAudience) +
+            freshParam,
+          {
+            method: "GET",
+            mode: "cors",
+            credentials: "omit",
+            cache: forceRefresh ? "no-store" : "default",
+            headers: headers
+          }
+        );
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        var json = await resp.json();
+        if (json && json.ok) {
+          if (reqEpoch === cacheEpoch) {
+            viewCache.waitlist[cacheKey] = { data: json, fetchedAt: new Date() };
+          }
+          return json;
+        }
+        throw new Error("Invalid waitlist payload");
+      } catch (_) {
+        try {
+          var snap = await fetchDecryptedSnapshot(Boolean(forceRefresh));
+          var snapWl = reqAudience === "owner" ? (snap && snap.sanghaWaitlistOwner) : (snap && snap.sanghaWaitlist);
+          if (snapWl && typeof snapWl === "object") {
+            var snapAuth = Boolean(snapWl.authenticated && session);
+            var sinceMs = Date.now() - (reqRange === "today" ? 86400000 : reqRange === "30d" ? 30 * 86400000 : reqRange === "90d" ? 90 * 86400000 : 7 * 86400000);
+            var sinceIso = new Date(sinceMs).toISOString().replace(/\.\d{3}Z$/, "Z");
+            var rawSignups = snapAuth && Array.isArray(snapWl.signups) ? snapWl.signups : [];
+            var mappedSignups = rawSignups.map(function (s) {
+              return Object.assign({}, s, {
+                in_window: String((s && s.created_at) || "") >= sinceIso
+              });
+            });
+            var winByPlat = { macos: 0, windows: 0, ios: 0, android: 0, unspecified: 0 };
+            var winCnt = 0;
+            if (snapAuth) {
+              mappedSignups.forEach(function (s) {
+                if (!s.in_window) return;
+                winCnt++;
+                var pk = String((s && s.platform) || "").toLowerCase();
+                if (Object.prototype.hasOwnProperty.call(winByPlat, pk) && pk !== "unspecified") {
+                  winByPlat[pk]++;
+                } else {
+                  winByPlat.unspecified++;
+                }
+              });
+            } else {
+              var rangeEntry = snapWl.by_range && snapWl.by_range[reqRange];
+              winCnt = rangeEntry && rangeEntry.window_count != null
+                ? Number(rangeEntry.window_count)
+                : Number(snapWl.window_count != null ? snapWl.window_count : (snapWl.total || 0));
+              winByPlat = (rangeEntry && rangeEntry.window_by_platform) || snapWl.window_by_platform || snapWl.by_platform || {};
+            }
+            var snapBuilt = {
+              ok: true,
+              authenticated: snapAuth,
+              audience: reqAudience,
+              range: reqRange,
+              total: Number(snapWl.total != null ? snapWl.total : mappedSignups.length),
+              window_count: winCnt,
+              by_platform: snapWl.by_platform || {},
+              window_by_platform: winByPlat,
+              signups: mappedSignups
+            };
+            if (reqEpoch === cacheEpoch) {
+              viewCache.waitlist[cacheKey] = { data: snapBuilt, fetchedAt: new Date() };
+            }
+            return snapBuilt;
+          }
+        } catch (_snapErr) {}
+        var emptyWl = {
+          ok: true,
+          authenticated: false,
+          audience: reqAudience,
+          range: reqRange,
+          total: 0,
+          window_count: 0,
+          by_platform: {},
+          window_by_platform: {},
+          signups: []
+        };
+        if (reqEpoch === cacheEpoch) {
+          viewCache.waitlist[cacheKey] = { data: emptyWl, fetchedAt: new Date() };
+        }
+        return emptyWl;
+      }
+    })();
+
+    if (!forceRefresh) {
+      inFlightFetches.waitlist[cacheKey] = p;
+    }
+    p.finally(function () {
+      if (inFlightFetches.waitlist[cacheKey] === p) {
+        delete inFlightFetches.waitlist[cacheKey];
+      }
+    });
+    return p;
+  }
+
+  function loadSanghaWaitlist(expectedSeq, forceRefresh) {
+    if (!syncSanghaWaitlistVisibility()) return Promise.resolve();
     if (!session) {
       clearSanghaWaitlistDom();
-      return;
+      return Promise.resolve();
     }
     var reqAudience = state.audience;
     var reqRange = state.range;
-    if (!state.lastSanghaWaitlist || forceRefresh) {
-      setSanghaWaitlistLoading();
+    var cacheKey = reqAudience + ":" + reqRange;
+    if (!forceRefresh && viewCache.waitlist[cacheKey]) {
+      renderSanghaWaitlist(viewCache.waitlist[cacheKey].data);
+      return Promise.resolve();
     }
-    var apiBase = getMusicMapApiBase();
-    try {
-      var bearer = await deriveOwnerWaitlistBearer();
-      var headers = {};
-      if (bearer) {
-        headers.Authorization = "Bearer " + bearer;
-      }
-      var freshParam = forceRefresh ? "&fresh=1" : "";
-      var resp = await fetch(
-        apiBase +
-          "/api/sangha-waitlist?range=" +
-          encodeURIComponent(reqRange) +
-          "&audience=" +
-          encodeURIComponent(reqAudience) +
-          freshParam,
-        {
-          method: "GET",
-          mode: "cors",
-          credentials: "omit",
-          cache: forceRefresh ? "no-store" : "default",
-          headers: headers
-        }
-      );
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
-      var json = await resp.json();
-      if (expectedSeq !== state.loadSeq || reqAudience !== state.audience) return;
-      if (json && json.ok) {
-        renderSanghaWaitlist(json);
+    setSanghaWaitlistLoading();
+    return fetchWaitlistDataset(reqAudience, reqRange, forceRefresh).then(function (data) {
+      if (!data || expectedSeq !== state.loadSeq || reqAudience !== state.audience || reqRange !== state.range) {
         return;
       }
-      throw new Error("Invalid waitlist payload");
-    } catch (_) {
-      try {
-        var snap = await fetchDecryptedSnapshot(Boolean(forceRefresh));
-        if (expectedSeq !== state.loadSeq || reqAudience !== state.audience) return;
-        var snapWl = reqAudience === "owner" ? (snap && snap.sanghaWaitlistOwner) : (snap && snap.sanghaWaitlist);
-        if (snapWl && typeof snapWl === "object") {
-          var snapAuth = Boolean(snapWl.authenticated && session);
-          var sinceMs = Date.now() - (reqRange === "today" ? 86400000 : reqRange === "30d" ? 30 * 86400000 : reqRange === "90d" ? 90 * 86400000 : 7 * 86400000);
-          var sinceIso = new Date(sinceMs).toISOString().replace(/\.\d{3}Z$/, "Z");
-          var rawSignups = snapAuth && Array.isArray(snapWl.signups) ? snapWl.signups : [];
-          var mappedSignups = rawSignups.map(function (s) {
-            return Object.assign({}, s, {
-              in_window: String((s && s.created_at) || "") >= sinceIso
-            });
-          });
-          var winByPlat = { macos: 0, windows: 0, ios: 0, android: 0, unspecified: 0 };
-          var winCnt = 0;
-          if (snapAuth) {
-            mappedSignups.forEach(function (s) {
-              if (!s.in_window) return;
-              winCnt++;
-              var pk = String((s && s.platform) || "").toLowerCase();
-              if (Object.prototype.hasOwnProperty.call(winByPlat, pk) && pk !== "unspecified") {
-                winByPlat[pk]++;
-              } else {
-                winByPlat.unspecified++;
-              }
-            });
-          } else {
-            var rangeEntry = snapWl.by_range && snapWl.by_range[reqRange];
-            winCnt = rangeEntry && rangeEntry.window_count != null
-              ? Number(rangeEntry.window_count)
-              : Number(snapWl.window_count != null ? snapWl.window_count : (snapWl.total || 0));
-            winByPlat = (rangeEntry && rangeEntry.window_by_platform) || snapWl.window_by_platform || snapWl.by_platform || {};
-          }
-          renderSanghaWaitlist({
-            ok: true,
-            authenticated: snapAuth,
-            audience: reqAudience,
-            range: reqRange,
-            total: Number(snapWl.total != null ? snapWl.total : mappedSignups.length),
-            window_count: winCnt,
-            by_platform: snapWl.by_platform || {},
-            window_by_platform: winByPlat,
-            signups: mappedSignups
-          });
-          return;
-        }
-      } catch (_snapErr) {}
-      if (expectedSeq !== state.loadSeq || reqAudience !== state.audience) return;
-      renderSanghaWaitlist({
-        ok: true,
-        authenticated: false,
-        audience: reqAudience,
-        range: reqRange,
-        total: 0,
-        window_count: 0,
-        by_platform: {},
-        window_by_platform: {},
-        signups: []
-      });
-    }
+      renderSanghaWaitlist(data);
+    });
   }
 
   async function copySanghaBccEmails() {
@@ -4068,34 +4539,151 @@
   }
 
   // --------------------------------------------------------------------------
-  // Load Orchestrator & Auth Lifecycle
+  // Load Orchestrator, Synchronous Cache Switcher & Warm Prefetch
   // --------------------------------------------------------------------------
+  function tryRenderActiveViewFromCache() {
+    if (!session) return false;
+    var aud = state.audience;
+    var range = state.range;
+    var site = state.site;
+    var popRange = getEffectivePopmapRange();
+
+    if (aud === "owner") {
+      var ownerHot = viewCache.hotlist["owner:" + range];
+      var ownerPop = viewCache.popular["owner:" + popRange];
+      var ownerWl = viewCache.waitlist["owner:" + range];
+      if (!ownerHot || !ownerPop || !ownerWl || !catalogGeometryCache) {
+        return false;
+      }
+      state.loading = false;
+      var rBtnOwner = document.getElementById("refresh-btn");
+      if (rBtnOwner) rBtnOwner.classList.remove("is-spinning");
+
+      syncAudienceChrome();
+      renderMusicMapHotlist(ownerHot.data);
+      state.lastPopular = ownerPop.data;
+      paintPopularityCanvas();
+      renderSanghaWaitlist(ownerWl.data);
+
+      var syncLabelOwner = document.getElementById("sync-status-label");
+      if (syncLabelOwner) {
+        syncLabelOwner.textContent = "Updated " + formatLocalUpdatedTime(ownerHot.fetchedAt || new Date());
+        syncLabelOwner.title = getLocalTimeZoneId();
+      }
+      return true;
+    }
+
+    var gcData = getCachedGcMergedSync(site, range);
+    if (!gcData) return false;
+
+    var needMusicMap = site !== "awake-in";
+    var needSangha = site === "all" || site === "billtribble";
+    var visHot = needMusicMap ? viewCache.hotlist["visitors:" + range] : null;
+    var visPop = needMusicMap ? viewCache.popular["visitors:" + popRange] : null;
+    var visWl = needSangha ? viewCache.waitlist["visitors:" + range] : null;
+
+    if (needMusicMap && (!visHot || !visPop || !catalogGeometryCache)) {
+      return false;
+    }
+    if (needSangha && !visWl) {
+      return false;
+    }
+
+    state.loading = false;
+    var rBtnVis = document.getElementById("refresh-btn");
+    if (rBtnVis) rBtnVis.classList.remove("is-spinning");
+
+    syncAudienceChrome();
+    renderDashboard(gcData, { breakdownsPending: false, rangeKey: range, siteKey: site });
+    if (needMusicMap) {
+      renderMusicMapHotlist(visHot.data);
+      state.lastPopular = visPop.data;
+      paintPopularityCanvas();
+    }
+    if (needSangha) {
+      renderSanghaWaitlist(visWl.data);
+    }
+    return true;
+  }
+
+  function runWarmPrefetch() {
+    if (!session) return;
+    var range = state.range;
+    var site = state.site;
+    var oppAud = state.audience === "owner" ? "visitors" : "owner";
+
+    loadMusicMapCatalogGeometry().catch(function () {});
+
+    var popRanges = [range, "all"];
+    if (range !== "7d") popRanges.push("7d");
+    ["visitors", "owner"].forEach(function (aud) {
+      popRanges.forEach(function (pr) {
+        fetchPopularDataset(aud, pr, false).catch(function () {});
+      });
+    });
+
+    var dataRanges = range === "7d" ? ["7d"] : [range, "7d"];
+    ["visitors", "owner"].forEach(function (aud) {
+      dataRanges.forEach(function (r) {
+        fetchHotlistDataset(aud, r, false).catch(function () {});
+        fetchWaitlistDataset(aud, r, false).catch(function () {});
+      });
+    });
+
+    if (oppAud === "visitors" || !getCachedGcMergedSync(site, range)) {
+      fetchGcMergedDataset(site, range, false, null).catch(function () {});
+    }
+  }
+
+  function scheduleWarmPrefetch() {
+    if (warmPrefetchTimer) {
+      clearTimeout(warmPrefetchTimer);
+      warmPrefetchTimer = null;
+    }
+    if (!session) return;
+    warmPrefetchTimer = setTimeout(function () {
+      warmPrefetchTimer = null;
+      runWarmPrefetch();
+    }, 150);
+  }
+
   async function loadAnalytics(forceRefresh) {
     if (!session) return;
+    if (!forceRefresh) {
+      state.loadSeq++;
+      if (tryRenderActiveViewFromCache()) {
+        scheduleWarmPrefetch();
+        return;
+      }
+    } else {
+      state.liveBlocked = false;
+      invalidateAllCaches(true);
+    }
+
     var seq = ++state.loadSeq;
     state.loading = true;
-
-    if (forceRefresh) {
-      state.liveBlocked = false;
-      decryptedSnapshotCache = null;
-    }
 
     var refreshBtn = document.getElementById("refresh-btn");
     if (refreshBtn) refreshBtn.classList.add("is-spinning");
 
+    syncAudienceChrome();
+
     if (state.audience === "owner") {
-      syncAudienceModeUI();
-      setKpisLoading();
+      if (forceRefresh || !viewCache.hotlist["owner:" + state.range]) {
+        setKpisLoading();
+      }
       try {
         await Promise.all([
           loadMusicMapHotlist(seq, Boolean(forceRefresh)),
           loadSanghaWaitlist(seq, Boolean(forceRefresh))
         ]);
-        if (seq === state.loadSeq) {
+        if (seq === state.loadSeq && session) {
           var syncLabelOwner = document.getElementById("sync-status-label");
           if (syncLabelOwner) {
-            syncLabelOwner.textContent = "Updated " + formatLocalUpdatedTime(new Date().toISOString());
+            syncLabelOwner.textContent = "Updated " + formatLocalUpdatedTime(new Date());
+            syncLabelOwner.title = getLocalTimeZoneId();
           }
+          scheduleWarmPrefetch();
         }
       } finally {
         if (seq === state.loadSeq) {
@@ -4108,61 +4696,48 @@
 
     var reqRange = state.range;
     var reqSite = state.site;
-    var win = computeRangeWindow(reqRange);
-    var targetSites = reqSite === "all"
-      ? session.sites
-      : session.sites.filter(function (s) { return s.code === reqSite; });
+    var cachedGcNow = !forceRefresh ? getCachedGcMergedSync(reqSite, reqRange) : null;
 
-    // Check if every target site is already hot in cache so tab switches don't flash unnecessarily
-    var allHotCached = !forceRefresh && !state.liveBlocked && targetSites.every(function (s) {
-      return Boolean(readCachedSiteBundle(s, win, false));
-    });
-
-    if (!allHotCached && !(state.liveBlocked && !forceRefresh && decryptedSnapshotCache)) {
+    if (cachedGcNow) {
+      renderDashboard(cachedGcNow, { breakdownsPending: false, rangeKey: reqRange, siteKey: reqSite });
+    } else {
       setAllPanelsLoading();
     }
-    loadMusicMapHotlist(seq, Boolean(forceRefresh));
-    loadSanghaWaitlist(seq, Boolean(forceRefresh));
+
+    var mmPromise = loadMusicMapHotlist(seq, Boolean(forceRefresh));
+    var wlPromise = loadSanghaWaitlist(seq, Boolean(forceRefresh));
+    Promise.allSettled([mmPromise, wlPromise]).then(function () {
+      if (seq === state.loadSeq && session) {
+        scheduleWarmPrefetch();
+      }
+    });
 
     try {
-      if (state.liveBlocked && !forceRefresh) {
-        var cachedSnapMerged = await loadMergedFromSnapshot(targetSites, win, false);
-        if (seq !== state.loadSeq) return;
-        renderDashboard(cachedSnapMerged, { breakdownsPending: false, rangeKey: reqRange, siteKey: reqSite });
-        return;
-      }
-
-      try {
-        var liveMerged = await fetchSitesTwoPhase(
-          targetSites,
-          win,
-          session.token,
+      if (!cachedGcNow) {
+        var gcMerged = await fetchGcMergedDataset(
+          reqSite,
+          reqRange,
           Boolean(forceRefresh),
           function (partialMerged) {
-            if (seq !== state.loadSeq) return;
+            if (seq !== state.loadSeq || state.audience !== "visitors") return;
             renderDashboard(partialMerged, { breakdownsPending: true, rangeKey: reqRange, siteKey: reqSite });
           }
         );
         if (seq !== state.loadSeq) return;
-        renderDashboard(liveMerged, { breakdownsPending: false, rangeKey: reqRange, siteKey: reqSite });
-        return;
-      } catch (liveErr) {
-        if (seq !== state.loadSeq) return;
-        if (liveErr && liveErr.isAuthError) {
-          performSignOut("Session expired. Sign in again with your GoatCounter password.");
-          return;
+        if (state.audience === "visitors") {
+          renderDashboard(gcMerged, { breakdownsPending: false, rangeKey: reqRange, siteKey: reqSite });
         }
-        if (liveErr && liveErr.isNetworkBlocked) {
-          state.liveBlocked = true;
-        }
-        // Keep pending panels in their GM3 Loading… spinner state while falling back
-        // to the same-origin AES-256-GCM encrypted ./vault-snapshot.json!
-        var fallbackMerged = await loadMergedFromSnapshot(targetSites, win, Boolean(forceRefresh));
-        if (seq !== state.loadSeq) return;
-        renderDashboard(fallbackMerged, { breakdownsPending: false, rangeKey: reqRange, siteKey: reqSite });
       }
-    } catch (_finalErr) {
+      await Promise.allSettled([mmPromise, wlPromise]);
+      if (seq === state.loadSeq && session) {
+        scheduleWarmPrefetch();
+      }
+    } catch (err) {
       if (seq !== state.loadSeq) return;
+      if (err && err.isAuthError) {
+        performSignOut("Session expired. Sign in again with your GoatCounter password.");
+        return;
+      }
       // ONLY render "Failed to fetch" inside panels after BOTH live retries AND
       // same-origin ./vault-snapshot.json fallback have definitively failed!
       setAllPanelsError("Failed to fetch");
@@ -4182,7 +4757,34 @@
       }
     } catch (_) {}
     syncDeviceStatusPill();
-    syncAudienceModeUI();
+    syncAudienceChrome();
+
+    var bootTriggered = false;
+    function runPostRevealLoads() {
+      if (bootTriggered || !session) return;
+      bootTriggered = true;
+      if (isOwnerDevice()) {
+        enrollOwnerSessionRemote(true).then(function (res) {
+          if (!session || !res) return;
+          var migEvents = Number(res.migrated_events || 0) > 0;
+          var migWl = Number(res.migrated_waitlist || 0) > 0;
+          if (migEvents) {
+            viewCache.hotlist = Object.create(null);
+            viewCache.popular = Object.create(null);
+            loadMusicMapHotlist(state.loadSeq, true).then(function () {
+              scheduleWarmPrefetch();
+            });
+          }
+          if (migWl) {
+            viewCache.waitlist = Object.create(null);
+            loadSanghaWaitlist(state.loadSeq, true).then(function () {
+              scheduleWarmPrefetch();
+            });
+          }
+        });
+      }
+      loadAnalytics(false);
+    }
 
     safeViewTransition(function () {
       document.getElementById("signin-screen").hidden = true;
@@ -4194,27 +4796,14 @@
       document.getElementById("sync-status").hidden = false;
       var popEmail = document.getElementById("popover-email");
       if (popEmail) popEmail.textContent = session.email || "bill@btribble.com";
+      runPostRevealLoads();
     });
-
-    if (isOwnerDevice()) {
-      enrollOwnerSessionRemote(true).then(function (res) {
-        if (res && Number(res.migrated_events || 0) > 0 && session) {
-          loadMusicMapHotlist(state.loadSeq, true);
-        }
-        if (res && Number(res.migrated_waitlist || 0) > 0 && session) {
-          loadSanghaWaitlist(state.loadSeq, true);
-        } else if (session) {
-          loadSanghaWaitlist(state.loadSeq, true);
-        }
-      });
-    }
-    loadAnalytics(false);
   }
 
   function performSignOut(optionalErrorMsg) {
     session = null;
-    memoryCache = {};
-    decryptedSnapshotCache = null;
+    ownerBearerCache = { token: "", bearer: "" };
+    invalidateAllCaches(true);
     state.liveBlocked = false;
     state.lastData = null;
     state.lastDataRange = null;
@@ -4233,7 +4822,6 @@
     clearSanghaWaitlistDom();
     try {
       localStorage.removeItem(SESSION_STORAGE_KEY);
-      sessionStorage.removeItem(CACHE_STORAGE_KEY);
     } catch (_) {}
     closePageDrawer();
     closeAccountPopover();
@@ -4380,13 +4968,20 @@
     var audienceTabList = Array.prototype.slice.call(document.querySelectorAll("[data-audience]"));
     function setAudienceMode(nextAud) {
       if (!nextAud || nextAud === state.audience) return;
+      var scrollAnchor = captureAudienceScrollAnchor(nextAud);
       state.audience = nextAud;
-      state.lastHotlist = null;
-      state.lastPopular = null;
-      state.lastSanghaWaitlist = null;
       state.popmapHoverId = null;
-      state.popmapPinnedId = null;
-      syncAudienceModeUI();
+      if (state.popmapPinnedId && catalogGeometryCache && !catalogGeometryCache.nodeById[state.popmapPinnedId]) {
+        state.popmapPinnedId = null;
+      }
+      state.loadSeq++;
+      if (tryRenderActiveViewFromCache()) {
+        restoreAudienceScrollAnchor(scrollAnchor);
+        scheduleWarmPrefetch();
+        return;
+      }
+      syncAudienceChrome();
+      restoreAudienceScrollAnchor(scrollAnchor);
       loadAnalytics(false);
     }
 
@@ -4425,9 +5020,16 @@
         syncDeviceStatusPill();
         await enrollOwnerSessionRemote(nextOwner);
         if (session) {
+          viewCache.hotlist = Object.create(null);
+          viewCache.popular = Object.create(null);
+          viewCache.waitlist = Object.create(null);
           var seq = ++state.loadSeq;
-          loadMusicMapHotlist(seq, true);
-          loadSanghaWaitlist(seq, true);
+          Promise.all([
+            loadMusicMapHotlist(seq, true),
+            loadSanghaWaitlist(seq, true)
+          ]).then(function () {
+            if (seq === state.loadSeq) scheduleWarmPrefetch();
+          });
         }
       });
     }
@@ -4510,6 +5112,7 @@
           var trendSvg = document.getElementById("trend-chart-svg");
           var trendReadout = document.getElementById("trend-chart-readout");
           if (trendSvg) renderMainTrendChart(trendSvg, trendReadout, state.lastData);
+          if (renderedVisitorPanelsSig) renderedVisitorPanelsSig.granularity = state.granularity;
         }
       });
     });
@@ -4949,13 +5552,19 @@
       filterInput.addEventListener("input", function () {
         state.pageFilter = filterInput.value || "";
         filterClear.hidden = state.pageFilter.length === 0;
-        if (state.lastData) renderPagesList(state.lastData);
+        if (state.lastData) {
+          renderPagesList(state.lastData);
+          if (renderedVisitorPanelsSig) renderedVisitorPanelsSig.pageFilter = state.pageFilter;
+        }
       });
       filterClear.addEventListener("click", function () {
         filterInput.value = "";
         state.pageFilter = "";
         filterClear.hidden = true;
-        if (state.lastData) renderPagesList(state.lastData);
+        if (state.lastData) {
+          renderPagesList(state.lastData);
+          if (renderedVisitorPanelsSig) renderedVisitorPanelsSig.pageFilter = "";
+        }
         filterInput.focus();
       });
     }
@@ -4973,10 +5582,21 @@
     });
 
     window.addEventListener("resize", function () {
+      renderedVisitorPanelsSig = null;
+      popmapCam.stageDirty = true;
       if (state.lastData) {
         var trendSvg = document.getElementById("trend-chart-svg");
         var trendReadout = document.getElementById("trend-chart-readout");
-        if (trendSvg && !trendSvg.hidden) renderMainTrendChart(trendSvg, trendReadout, state.lastData);
+        if (trendSvg && !trendSvg.hidden) {
+          renderMainTrendChart(trendSvg, trendReadout, state.lastData);
+          renderedVisitorPanelsSig = {
+            data: state.lastData,
+            rangeKey: state.lastDataRange,
+            siteKey: state.lastDataSite,
+            granularity: state.granularity,
+            pageFilter: state.pageFilter
+          };
+        }
       }
       if (catalogGeometryCache) {
         paintPopularityCanvas();
