@@ -116,15 +116,46 @@ header.top-bar {
   position: sticky;
   top: 0;
   z-index: 100;
-  height: 64px;
-  max-width: 1360px;
+  min-height: 64px;
   width: 100%;
-  margin-inline: auto;
-  padding: 0 24px;
+  padding: 0 max(24px, calc((100% - 1312px) / 2));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+header.top-bar:has(#audience-tabs:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+header.top-bar .audience-tabs {
+  justify-self: center;
+  flex-shrink: 0;
+}
+
+header.top-bar .audience-tabs.m3-pill-tabs.m3-connected-tabs .m3-pill-tab {
+  height: 36px;
+  padding: 0 15px;
+  gap: 6px;
+  font-size: 13px;
+}
+
+header.top-bar .audience-tabs.m3-pill-tabs.m3-connected-tabs .m3-pill-tab:first-child {
+  padding-left: 16px;
+}
+
+header.top-bar .audience-tabs.m3-pill-tabs.m3-connected-tabs .m3-pill-tab:last-child {
+  padding-right: 16px;
+}
+
+header.top-bar .audience-tabs.m3-pill-tabs.m3-connected-tabs .m3-pill-tab.active,
+header.top-bar .audience-tabs.m3-pill-tabs.m3-connected-tabs .m3-pill-tab[aria-selected='true'] {
+  padding-left: 16px;
+  padding-right: 16px;
 }
 
 .top-bar-left {
@@ -205,6 +236,8 @@ header.top-bar {
 .top-bar-right {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  justify-self: end;
   gap: 8px;
   flex-shrink: 0;
   position: relative;
@@ -2214,6 +2247,12 @@ html[data-theme="dark"] .popmap-zoom-reset:hover {
    Responsive Reflow (<= 1120px Laptop, <= 840px Mobile 390x844 & 360x800)
    -------------------------------------------------------------------------- */
 @media (max-width: 1120px) {
+  #sync-status {
+    display: none;
+  }
+  .mobile-sync-inline {
+    display: inline;
+  }
   .kpi-focal-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2232,9 +2271,23 @@ html[data-theme="dark"] .popmap-zoom-reset:hover {
 
 @media (max-width: 840px) {
   header.top-bar {
-    height: 56px;
-    padding: 0 12px;
+    min-height: 56px;
+    padding: 6px 12px;
     gap: 8px;
+  }
+  header.top-bar:has(#audience-tabs:not([hidden])) {
+    min-height: 0;
+    padding: 8px 12px 10px 12px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+    column-gap: 8px;
+  }
+  .brand-mark {
+    font-size: 18px;
+    gap: 8px;
+  }
+  .top-bar-right {
+    gap: 4px;
   }
   .top-bar-title-zone,
   #sync-status {
@@ -2242,6 +2295,18 @@ html[data-theme="dark"] .popmap-zoom-reset:hover {
   }
   .mobile-sync-inline {
     display: inline;
+  }
+  header.top-bar .audience-tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    justify-self: stretch;
+  }
+  header.top-bar .audience-tabs.m3-pill-tabs.m3-connected-tabs .m3-pill-tab {
+    flex: 1 1 0%;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 13px;
   }
   .main-viewport {
     padding: 12px 12px 36px 12px;
@@ -2260,16 +2325,11 @@ html[data-theme="dark"] .popmap-zoom-reset:hover {
   }
   .dashboard-title-controls {
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 8px;
   }
-  .device-pill-prefix,
-  .audience-tabs .audience-tab-icon {
+  .device-pill-prefix {
     display: none;
-  }
-  .audience-tabs.m3-pill-tabs.m3-connected-tabs .m3-pill-tab {
-    padding: 0 14px;
-    font-size: 12.5px;
   }
   .device-status-pill {
     min-height: 44px;

@@ -2018,8 +2018,8 @@
     icon.textContent = owner ? "verified_user" : "visibility";
     label.textContent = owner ? "Owner ✓" : "Visitor";
     btn.title = owner
-      ? "This device is enrolled as Owner: GoatCounter pageviews are skipped and Music Map plays, stars, and downloads are saved under Only my stats. Click to count this device as Visitor."
-      : "This device is currently counted as a public Visitor. Click to enroll as Owner (excludes from Visitor stats and saves under Only my stats).";
+      ? "This device is enrolled as Owner: GoatCounter pageviews are skipped and Music Map plays, stars, and downloads are saved under Only me. Click to count this device as Visitor."
+      : "This device is currently counted as a public Visitor. Click to enroll as Owner (excludes from Visitor stats and saves under Only me).";
   }
 
   function renderOwnerKpisFromHotlist(payload) {
@@ -2156,6 +2156,7 @@
       var active = btn.getAttribute("data-audience") === state.audience;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", active ? "true" : "false");
+      btn.setAttribute("tabindex", active ? "0" : "-1");
     });
 
     var controlsBar = document.getElementById("controls-bar");
@@ -2174,7 +2175,7 @@
     if (fourBento) fourBento.hidden = isOwnerMode;
 
     var headingEl = document.getElementById("dashboard-heading");
-    if (headingEl) headingEl.textContent = isOwnerMode ? "Only my stats" : "Site traffic";
+    if (headingEl) headingEl.textContent = isOwnerMode ? "Only me" : "Site traffic";
 
     var popHeading = document.getElementById("popmap-card-heading");
     if (popHeading) popHeading.textContent = isOwnerMode ? "My Music Map constellation" : "Music Map popularity map";
@@ -4186,6 +4187,8 @@
     safeViewTransition(function () {
       document.getElementById("signin-screen").hidden = true;
       document.getElementById("dashboard-screen").hidden = false;
+      var audTabs = document.getElementById("audience-tabs");
+      if (audTabs) audTabs.hidden = false;
       document.getElementById("refresh-btn").hidden = false;
       document.getElementById("signout-btn").hidden = false;
       document.getElementById("sync-status").hidden = false;
@@ -4238,6 +4241,8 @@
     safeViewTransition(function () {
       document.getElementById("dashboard-screen").hidden = true;
       document.getElementById("signin-screen").hidden = false;
+      var audTabs = document.getElementById("audience-tabs");
+      if (audTabs) audTabs.hidden = true;
       document.getElementById("refresh-btn").hidden = true;
       document.getElementById("signout-btn").hidden = true;
       document.getElementById("sync-status").hidden = true;
@@ -4371,19 +4376,44 @@
       });
     }
 
-    // Audience switcher (Visitors <-> Only my stats) + This-device Owner status pill
-    document.querySelectorAll("[data-audience]").forEach(function (tab) {
+    // Audience switcher (Visitors <-> Only me) + This-device Owner status pill
+    var audienceTabList = Array.prototype.slice.call(document.querySelectorAll("[data-audience]"));
+    function setAudienceMode(nextAud) {
+      if (!nextAud || nextAud === state.audience) return;
+      state.audience = nextAud;
+      state.lastHotlist = null;
+      state.lastPopular = null;
+      state.lastSanghaWaitlist = null;
+      state.popmapHoverId = null;
+      state.popmapPinnedId = null;
+      syncAudienceModeUI();
+      loadAnalytics(false);
+    }
+
+    audienceTabList.forEach(function (tab, idx) {
       tab.addEventListener("click", function () {
-        var nextAud = tab.getAttribute("data-audience");
-        if (!nextAud || nextAud === state.audience) return;
-        state.audience = nextAud;
-        state.lastHotlist = null;
-        state.lastPopular = null;
-        state.lastSanghaWaitlist = null;
-        state.popmapHoverId = null;
-        state.popmapPinnedId = null;
-        syncAudienceModeUI();
-        loadAnalytics(false);
+        setAudienceMode(tab.getAttribute("data-audience"));
+      });
+      tab.addEventListener("keydown", function (ev) {
+        if (!audienceTabList.length) return;
+        var nextIdx = -1;
+        if (ev.key === "ArrowRight") {
+          nextIdx = (idx + 1) % audienceTabList.length;
+        } else if (ev.key === "ArrowLeft") {
+          nextIdx = (idx - 1 + audienceTabList.length) % audienceTabList.length;
+        } else if (ev.key === "Home") {
+          nextIdx = 0;
+        } else if (ev.key === "End") {
+          nextIdx = audienceTabList.length - 1;
+        }
+        if (nextIdx >= 0) {
+          ev.preventDefault();
+          var targetTab = audienceTabList[nextIdx];
+          if (targetTab) {
+            setAudienceMode(targetTab.getAttribute("data-audience"));
+            targetTab.focus();
+          }
+        }
       });
     });
 

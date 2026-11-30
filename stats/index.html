@@ -25,7 +25,7 @@
       if (dark) document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261129c">
+  <link rel="stylesheet" href="./styles.css?v=20261130a">
 </head>
 <body>
   <div class="app-shell">
@@ -45,6 +45,17 @@
           <span class="topbar-view-title">Analytics</span>
         </div>
       </div>
+
+      <nav class="m3-pill-tabs m3-connected-tabs audience-tabs" id="audience-tabs" role="tablist" aria-label="Analytics audience" hidden>
+        <button type="button" class="m3-pill-tab active" role="tab" aria-selected="true" tabindex="0" data-audience="visitors" id="audience-visitors-btn">
+          <span class="material-symbols-outlined audience-tab-icon" aria-hidden="true">groups</span>
+          <span>Visitors</span>
+        </button>
+        <button type="button" class="m3-pill-tab" role="tab" aria-selected="false" tabindex="-1" data-audience="owner" id="audience-owner-btn">
+          <span class="material-symbols-outlined audience-tab-icon" aria-hidden="true">person</span>
+          <span>Only me</span>
+        </button>
+      </nav>
 
       <div class="top-bar-right">
         <span class="status-dot-inline" id="sync-status" hidden>
@@ -171,18 +182,7 @@
             <p class="page-subtitle" id="active-scope-subtitle">All 3 properties · Last 7 days · Local time</p>
           </div>
           <div class="dashboard-title-controls">
-            <nav class="m3-pill-tabs m3-connected-tabs audience-tabs" role="tablist" aria-label="Analytics audience">
-              <button type="button" class="m3-pill-tab active" role="tab" aria-selected="true" data-audience="visitors" id="audience-visitors-btn">
-                <span class="material-symbols-outlined audience-tab-icon" aria-hidden="true">groups</span>
-                <span>Visitors</span>
-              </button>
-              <button type="button" class="m3-pill-tab" role="tab" aria-selected="false" data-audience="owner" id="audience-owner-btn">
-                <span class="material-symbols-outlined audience-tab-icon" aria-hidden="true">person</span>
-                <span>Only my stats</span>
-              </button>
-            </nav>
-
-            <button type="button" class="device-status-pill is-owner" id="device-ignore-btn" aria-pressed="true" title="This device is enrolled as Owner: GoatCounter pageviews are skipped and Music Map plays, stars, and downloads are saved under Only my stats. Click to switch.">
+            <button type="button" class="device-status-pill is-owner" id="device-ignore-btn" aria-pressed="true" title="This device is enrolled as Owner: GoatCounter pageviews are skipped and Music Map plays, stars, and downloads are saved under Only me. Click to switch.">
               <span class="material-symbols-outlined" id="device-ignore-icon" aria-hidden="true">verified_user</span>
               <span class="device-pill-prefix">This device: </span>
               <span id="device-ignore-label">Owner ✓</span>
@@ -547,6 +547,6 @@
 
   <div class="runtime-error-toast" id="runtime-error-toast" role="status" hidden></div>
 
-  <script src="./app.js?v=20261129c"></script>
+  <script src="./app.js?v=20261130a"></script>
 </body>
 </html>
