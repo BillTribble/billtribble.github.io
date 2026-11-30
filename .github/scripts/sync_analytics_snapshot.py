@@ -288,6 +288,8 @@ def main() -> int:
     music_map_popular: dict[str, dict] = {}
     sangha_waitlist = None
     sangha_waitlist_owner = None
+    page_dwell: dict[str, dict] = {}
+    page_dwell_owner: dict[str, dict] = {}
     if music_map_api:
         owner_wl_bearer = (os.environ.get("STATS_OWNER_AUTH_TOKEN") or "").strip()
         if not owner_wl_bearer and token:
@@ -391,6 +393,30 @@ def main() -> int:
                     file=sys.stderr,
                 )
 
+        for aud_key in ("visitors", "owner"):
+            for dw_range in ("today", "7d", "30d", "90d", "all"):
+                try:
+                    dw_req = urllib.request.Request(
+                        f"{music_map_api}/api/dwell?range={dw_range}&audience={aud_key}",
+                        method="GET",
+                        headers={
+                            "Accept": "application/json",
+                            "User-Agent": "billtribble-stats-snapshot/1.0",
+                        },
+                    )
+                    with urllib.request.urlopen(dw_req, timeout=15) as dw_resp:
+                        dw_parsed = json.loads(dw_resp.read().decode("utf-8"))
+                        if isinstance(dw_parsed, dict) and dw_parsed.get("ok"):
+                            if aud_key == "owner":
+                                page_dwell_owner[dw_range] = dw_parsed
+                            else:
+                                page_dwell[dw_range] = dw_parsed
+                except Exception as exc:
+                    print(
+                        f"Warning: Page dwell snapshot ({aud_key}/{dw_range}) skipped: {exc}",
+                        file=sys.stderr,
+                    )
+
     snapshot_obj = {
         "v": 2,
         "bucketTz": "UTC",
@@ -402,6 +428,8 @@ def main() -> int:
         "musicMapPopular": music_map_popular or None,
         "sanghaWaitlist": sangha_waitlist,
         "sanghaWaitlistOwner": sangha_waitlist_owner,
+        "pageDwell": page_dwell or None,
+        "pageDwellOwner": page_dwell_owner or None,
     }
 
     envelope = encrypt_snapshot(snapshot_obj, aes_key, token)

@@ -25,7 +25,7 @@
       if (dark) document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261130a">
+  <link rel="stylesheet" href="./styles.css?v=20261130c">
 </head>
 <body>
   <div class="app-shell">
@@ -290,6 +290,55 @@
           </article>
         </section>
 
+        <!-- Privacy-Safe Active Dwell Time Buckets (<5s bounce · 5–30s · 30s–2m · 2m+) -->
+        <article class="card" id="dwell-buckets-card" aria-labelledby="dwell-card-heading">
+          <div class="card-header dwell-card-header">
+            <div class="card-title-group hotlist-title-wrap">
+              <h2 class="card-title" id="dwell-card-heading">Dwell time</h2>
+              <span class="header-count" id="dwell-summary-label"></span>
+            </div>
+            <nav class="m3-pill-tabs m3-connected-tabs" role="tablist" aria-label="Dwell time window">
+              <button type="button" class="m3-pill-tab active" role="tab" aria-selected="true" data-dwell-scope="window" id="dwell-scope-window-btn">7d</button>
+              <button type="button" class="m3-pill-tab" role="tab" aria-selected="false" data-dwell-scope="all">All time</button>
+            </nav>
+          </div>
+
+          <div class="dwell-bento" id="dwell-bento-body">
+            <div class="dwell-summary-well">
+              <div class="dwell-stat-strip">
+                <div class="dwell-stat-tile">
+                  <span class="kpi-label" id="dwell-kpi-visits-label">Tracked visits</span>
+                  <div class="dwell-stat-num" id="dwell-kpi-visits">0</div>
+                </div>
+                <div class="dwell-stat-tile">
+                  <span class="kpi-label">Median dwell</span>
+                  <div class="dwell-stat-num" id="dwell-kpi-median">—</div>
+                </div>
+                <div class="dwell-stat-tile">
+                  <span class="kpi-label">Stayed 30s+</span>
+                  <div class="dwell-stat-num" id="dwell-kpi-engaged">—</div>
+                </div>
+              </div>
+
+              <div class="dwell-stacked-bar" id="dwell-stacked-bar" role="img" aria-label="Dwell time distribution across buckets"></div>
+
+              <div class="dwell-buckets-list" id="dwell-buckets-list"></div>
+
+              <p class="dwell-provenance-note" id="dwell-provenance-note">
+                Foreground tab time via cookieless visibility beacon (plus historical Music Map listens).
+              </p>
+            </div>
+
+            <div class="dwell-pages-col">
+              <div class="hotlist-subhead">
+                <span class="kpi-label" id="dwell-pages-heading">By page and project</span>
+                <span class="header-count" id="dwell-pages-count"></span>
+              </div>
+              <div class="dwell-pages-list" id="dwell-pages-list"></div>
+            </div>
+          </div>
+        </article>
+
         <!-- Music Map 2D Popularity Constellation Map -->
         <article class="card" id="music-map-popularity-card" aria-labelledby="popmap-card-heading">
           <div class="card-header popmap-header">
@@ -547,6 +596,6 @@
 
   <div class="runtime-error-toast" id="runtime-error-toast" role="status" hidden></div>
 
-  <script src="./app.js?v=20261130b"></script>
+  <script src="./app.js?v=20261130c"></script>
 </body>
 </html>

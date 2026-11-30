@@ -2227,6 +2227,257 @@ html[data-theme="dark"] .popmap-zoom-reset:hover {
   color: var(--md-sys-color-on-surface);
 }
 
+/* --------------------------------------------------------------------------
+   Dwell Time Buckets Card (<5s bounce · 5–30s · 30s–2m · 2m+)
+   -------------------------------------------------------------------------- */
+.dwell-card-header {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.dwell-bento {
+  display: grid;
+  grid-template-columns: minmax(290px, 0.95fr) minmax(0, 1.35fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.dwell-summary-well {
+  background-color: var(--md-sys-color-surface-container);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dwell-stat-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dwell-stat-tile {
+  background-color: var(--md-sys-color-surface-container-lowest);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dwell-stat-num {
+  font-family: var(--md-ref-typeface-brand);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dwell-stacked-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: 9999px;
+  overflow: hidden;
+  background-color: var(--md-sys-color-surface-container-highest);
+  gap: 2px;
+}
+
+.dwell-seg {
+  height: 100%;
+  min-width: 4px;
+  transition: width 240ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.dwell-seg--bounce {
+  background-color: var(--md-sys-color-on-amber-tonal);
+}
+
+.dwell-seg--short {
+  background-color: var(--md-sys-color-primary);
+}
+
+.dwell-seg--engaged {
+  background-color: var(--md-sys-color-on-teal-tonal);
+}
+
+.dwell-seg--deep {
+  background-color: var(--md-sys-color-tertiary);
+}
+
+.dwell-buckets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dwell-bucket-row {
+  display: grid;
+  grid-template-columns: minmax(112px, 1.1fr) minmax(72px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+}
+
+.dwell-bucket-label-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dwell-bucket-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.dwell-bucket-dot--bounce {
+  background-color: var(--md-sys-color-on-amber-tonal);
+}
+
+.dwell-bucket-dot--short {
+  background-color: var(--md-sys-color-primary);
+}
+
+.dwell-bucket-dot--engaged {
+  background-color: var(--md-sys-color-on-teal-tonal);
+}
+
+.dwell-bucket-dot--deep {
+  background-color: var(--md-sys-color-tertiary);
+}
+
+.dwell-bucket-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface);
+  white-space: nowrap;
+}
+
+.dwell-bucket-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--md-sys-color-surface-container-highest);
+  overflow: hidden;
+}
+
+.dwell-bucket-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 240ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.dwell-bucket-counts {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dwell-bucket-val {
+  font-family: var(--md-ref-typeface-brand);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+}
+
+.dwell-bucket-pct {
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  min-width: 34px;
+}
+
+.dwell-provenance-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.dwell-pages-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dwell-pages-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.dwell-page-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(140px, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 10px 8px;
+  margin: 0 -8px;
+  border-radius: 12px;
+  border-bottom: 1px solid var(--md-sys-color-surface-container-highest);
+}
+
+.dwell-page-row:last-child {
+  border-bottom: none;
+}
+
+.dwell-page-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dwell-page-right {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dwell-page-mini-bar {
+  display: flex;
+  width: 100%;
+  height: 7px;
+  border-radius: 9999px;
+  overflow: hidden;
+  background-color: var(--md-sys-color-surface-container-highest);
+  gap: 1.5px;
+}
+
+.dwell-page-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.dwell-chip-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.dwell-chip-item strong {
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+}
+
 /* Runtime Diagnostics Overlay (Pillar 6.1) */
 .runtime-error-toast {
   position: fixed;
@@ -2261,7 +2512,8 @@ html[data-theme="dark"] .popmap-zoom-reset:hover {
   }
   .bento-asymmetric,
   .hotlist-bento,
-  .sangha-waitlist-bento {
+  .sangha-waitlist-bento,
+  .dwell-bento {
     grid-template-columns: 1fr;
   }
   .bento-four-grid {
@@ -2350,8 +2602,25 @@ html[data-theme="dark"] .popmap-zoom-reset:hover {
   .bento-asymmetric,
   .hotlist-bento,
   .sangha-waitlist-bento,
+  .dwell-bento,
   .bento-four-grid {
     grid-template-columns: 1fr;
+  }
+  .dwell-page-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .dwell-page-chips {
+    justify-content: flex-start;
+  }
+  .dwell-stat-strip {
+    gap: 6px;
+  }
+  .dwell-stat-tile {
+    padding: 8px 10px;
+  }
+  .dwell-stat-num {
+    font-size: 17px;
   }
   .sangha-waitlist-controls {
     width: 100%;

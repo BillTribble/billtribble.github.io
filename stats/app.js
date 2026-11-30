@@ -72,6 +72,7 @@
     "/hybridizer": { name: "Hybridizer", url: "https://billtribble.github.io/hybridizer/" },
     "/enso-soundscapes": { name: "Enso-Soundscapes", url: "https://billtribble.github.io/Enso-Soundscapes/" },
     "/prismata-ui": { name: "Prismata-UI", url: "https://billtribble.github.io/Prismata-UI/" },
+    "/film-lab": { name: "Film Lab", url: "https://billtribble.github.io/film-lab/" },
     "/sprig": { name: "Sprig", url: "https://billtribble.github.io/sprig/" },
     "/design": { name: "Design", url: "https://billtribble.github.io/design/" }
   };
@@ -108,7 +109,9 @@
     popmapPinnedId: null,
     lastPopular: null,
     sanghaScope: "all",
-    lastSanghaWaitlist: null
+    lastSanghaWaitlist: null,
+    dwellScope: "window",
+    lastDwell: null
   };
   var memoryCache = {};
   var decryptedSnapshotCache = null;
@@ -124,13 +127,15 @@
     gcMerged: Object.create(null),
     popular: Object.create(null),
     hotlist: Object.create(null),
-    waitlist: Object.create(null)
+    waitlist: Object.create(null),
+    dwell: Object.create(null)
   };
   var inFlightFetches = {
     gcMerged: Object.create(null),
     popular: Object.create(null),
     hotlist: Object.create(null),
     waitlist: Object.create(null),
+    dwell: Object.create(null),
     snapshot: null
   };
 
@@ -147,10 +152,12 @@
     viewCache.popular = Object.create(null);
     viewCache.hotlist = Object.create(null);
     viewCache.waitlist = Object.create(null);
+    viewCache.dwell = Object.create(null);
     inFlightFetches.gcMerged = Object.create(null);
     inFlightFetches.popular = Object.create(null);
     inFlightFetches.hotlist = Object.create(null);
     inFlightFetches.waitlist = Object.create(null);
+    inFlightFetches.dwell = Object.create(null);
     inFlightFetches.snapshot = null;
     if (clearSessionStorage) {
       try {
@@ -2406,6 +2413,11 @@
         : "Sangha Looper — Early access waitlist";
     }
 
+    var dwellHeading = document.getElementById("dwell-card-heading");
+    if (dwellHeading) {
+      dwellHeading.textContent = isOwnerMode ? "My dwell time" : "Dwell time";
+    }
+
     var lbl1 = document.getElementById("kpi-label-pageviews");
     var lbl2 = document.getElementById("kpi-label-unique");
     var pill2 = document.getElementById("kpi-unique-pill-label");
@@ -2433,6 +2445,7 @@
     }
     syncMusicMapCardsVisibility();
     syncPopmapScopeButtons();
+    syncDwellScopeButtons();
   }
 
   function syncAudienceModeUI() {
@@ -2475,7 +2488,7 @@
 
     var nextShowsMusicMap = nextAud === "owner" || state.site !== "awake-in";
     var nextShowsSangha = nextAud === "owner" || state.site === "all" || state.site === "billtribble";
-    var candidates = [];
+    var candidates = [document.getElementById("dwell-buckets-card")];
     if (nextShowsMusicMap) {
       candidates.push(popCard);
       candidates.push(document.getElementById("music-map-hotlist-card"));
@@ -2589,6 +2602,22 @@
 
   function getEffectivePopmapRange() {
     return state.popmapScope === "all" ? "all" : state.range;
+  }
+
+  function syncDwellScopeButtons() {
+    var winBtn = document.getElementById("dwell-scope-window-btn");
+    if (winBtn) {
+      winBtn.textContent = state.range === "today" ? "Today" : state.range;
+    }
+    document.querySelectorAll("[data-dwell-scope]").forEach(function (btn) {
+      var active = btn.getAttribute("data-dwell-scope") === state.dwellScope;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+  }
+
+  function getEffectiveDwellRange() {
+    return state.dwellScope === "all" ? "all" : state.range;
   }
 
   function parseCorpusDataToGeometry(corpus) {
@@ -4539,6 +4568,468 @@
   }
 
   // --------------------------------------------------------------------------
+  // Privacy-Safe Active Dwell Time Buckets (<5s bounce · 5–30s · 30s–2m · 2m+)
+  // --------------------------------------------------------------------------
+  var DWELL_BUCKET_META = [
+    {
+      key: "bounce_lt_5s",
+      label: "<5s bounce",
+      shortLabel: "<5s",
+      segCls: "dwell-seg--bounce",
+      dotCls: "dwell-bucket-dot--bounce"
+    },
+    {
+      key: "short_5_30s",
+      label: "5–30s",
+      shortLabel: "5–30s",
+      segCls: "dwell-seg--short",
+      dotCls: "dwell-bucket-dot--short"
+    },
+    {
+      key: "engaged_30_120s",
+      label: "30s–2m",
+      shortLabel: "30s–2m",
+      segCls: "dwell-seg--engaged",
+      dotCls: "dwell-bucket-dot--engaged"
+    },
+    {
+      key: "deep_120s_plus",
+      label: "2m+",
+      shortLabel: "2m+",
+      segCls: "dwell-seg--deep",
+      dotCls: "dwell-bucket-dot--deep"
+    }
+  ];
+
+  function formatDwellDuration(rawSec) {
+    var sec = Number(rawSec);
+    if (!isFinite(sec) || sec <= 0) return "0s";
+    if (sec < 10) {
+      var tenth = Math.round(sec * 10) / 10;
+      return tenth + "s";
+    }
+    return formatListenDuration(sec);
+  }
+
+  function mapSiteFilterToDomain(siteKey) {
+    if (siteKey === "billtribble") return "billtribble.github.io";
+    if (siteKey === "billtribble-com") return "billtribble.com";
+    if (siteKey === "awake-in") return "awake-in.com";
+    return null;
+  }
+
+  function clearDwellDom() {
+    var sumEl = document.getElementById("dwell-summary-label");
+    var visitsEl = document.getElementById("dwell-kpi-visits");
+    var medEl = document.getElementById("dwell-kpi-median");
+    var engEl = document.getElementById("dwell-kpi-engaged");
+    var barEl = document.getElementById("dwell-stacked-bar");
+    var listEl = document.getElementById("dwell-buckets-list");
+    var pagesCountEl = document.getElementById("dwell-pages-count");
+    var pagesListEl = document.getElementById("dwell-pages-list");
+    if (sumEl) sumEl.textContent = "";
+    if (visitsEl) visitsEl.textContent = "0";
+    if (medEl) medEl.textContent = "—";
+    if (engEl) engEl.textContent = "—";
+    if (pagesCountEl) pagesCountEl.textContent = "";
+    if (barEl) clearChildren(barEl);
+    if (listEl) clearChildren(listEl);
+    if (pagesListEl) clearChildren(pagesListEl);
+  }
+
+  function setDwellLoading() {
+    var listEl = document.getElementById("dwell-buckets-list");
+    var pagesListEl = document.getElementById("dwell-pages-list");
+    if (listEl) renderPanelLoadingInto(listEl);
+    if (pagesListEl) renderPanelLoadingInto(pagesListEl);
+  }
+
+  function appendStackedSegments(container, bucketsObj, totalVisits) {
+    clearChildren(container);
+    if (!totalVisits || totalVisits <= 0) return;
+    DWELL_BUCKET_META.forEach(function (meta) {
+      var count = Number((bucketsObj && bucketsObj[meta.key]) || 0);
+      if (count <= 0) return;
+      var pct = (count / totalVisits) * 100;
+      var seg = document.createElement("div");
+      seg.className = "dwell-seg " + meta.segCls;
+      seg.style.width = Math.max(2, pct).toFixed(2) + "%";
+      seg.title = meta.label + ": " + count.toLocaleString() + " (" + Math.round(pct) + "%)";
+      container.appendChild(seg);
+    });
+  }
+
+  function renderDwellBucketsCard(payload) {
+    state.lastDwell = payload || null;
+    syncDwellScopeButtons();
+
+    var sumLabelEl = document.getElementById("dwell-summary-label");
+    var visitsLabelEl = document.getElementById("dwell-kpi-visits-label");
+    var visitsEl = document.getElementById("dwell-kpi-visits");
+    var medEl = document.getElementById("dwell-kpi-median");
+    var engEl = document.getElementById("dwell-kpi-engaged");
+    var barEl = document.getElementById("dwell-stacked-bar");
+    var bucketsListEl = document.getElementById("dwell-buckets-list");
+    var provEl = document.getElementById("dwell-provenance-note");
+    var pagesCountEl = document.getElementById("dwell-pages-count");
+    var pagesListEl = document.getElementById("dwell-pages-list");
+
+    if (!bucketsListEl || !pagesListEl) return;
+    clearChildren(bucketsListEl);
+    clearChildren(pagesListEl);
+    if (barEl) clearChildren(barEl);
+
+    if (visitsLabelEl) {
+      visitsLabelEl.textContent = state.audience === "owner" ? "Owner visits" : "Tracked visits";
+    }
+
+    var filterDomain = state.audience === "visitors" ? mapSiteFilterToDomain(state.site) : null;
+    var activeSummary = (payload && payload.summary) || {};
+    var activeBuckets = (payload && payload.buckets) || {};
+    var rawPages = (payload && Array.isArray(payload.by_page)) ? payload.by_page : [];
+    var filteredPages = rawPages;
+
+    if (filterDomain) {
+      var siteEntry = payload && payload.by_site && payload.by_site[filterDomain];
+      if (siteEntry) {
+        activeSummary = siteEntry;
+        activeBuckets = siteEntry.buckets || {};
+      } else {
+        activeSummary = { total_visits: 0, median_dwell_sec: 0, avg_dwell_sec: 0, engaged_30s_plus_pct: 0, bounce_rate_pct: 0 };
+        activeBuckets = {};
+      }
+      filteredPages = rawPages.filter(function (p) {
+        return p && p.site === filterDomain;
+      });
+    }
+
+    var totalVisits = Number(activeSummary.total_visits || 0);
+    var medSec = Number(activeSummary.median_dwell_sec || 0);
+    var avgSec = Number(activeSummary.avg_dwell_sec || 0);
+    var engPct = Number(activeSummary.engaged_30s_plus_pct || 0);
+    var bouncePct = Number(activeSummary.bounce_rate_pct || 0);
+    var beaconVisits = Number(activeSummary.beacon_visits || 0);
+    var backfilledVisits = Number(activeSummary.backfilled_visits || 0);
+
+    if (visitsEl) visitsEl.textContent = totalVisits.toLocaleString();
+    if (medEl) medEl.textContent = totalVisits > 0 ? formatDwellDuration(medSec) : "—";
+    if (engEl) engEl.textContent = totalVisits > 0 ? (Math.round(engPct) + "%") : "—";
+
+    if (sumLabelEl) {
+      if (totalVisits > 0) {
+        sumLabelEl.textContent =
+          "· " +
+          totalVisits.toLocaleString() +
+          (totalVisits === 1 ? " visit" : " visits") +
+          " · " +
+          formatDwellDuration(medSec) +
+          " median · " +
+          Math.round(bouncePct) +
+          "% <5s bounce";
+      } else {
+        sumLabelEl.textContent = "· 0 tracked visits in window";
+      }
+    }
+
+    if (barEl) {
+      appendStackedSegments(barEl, activeBuckets, totalVisits);
+    }
+
+    var denom = Math.max(totalVisits, 1);
+    DWELL_BUCKET_META.forEach(function (meta) {
+      var cnt = Number(activeBuckets[meta.key] || 0);
+      var pctFloat = totalVisits > 0 ? (cnt / denom) * 100 : 0;
+
+      var row = document.createElement("div");
+      row.className = "dwell-bucket-row";
+
+      var labelGrp = document.createElement("div");
+      labelGrp.className = "dwell-bucket-label-group";
+      var dot = document.createElement("span");
+      dot.className = "dwell-bucket-dot " + meta.dotCls;
+      dot.setAttribute("aria-hidden", "true");
+      var lbl = document.createElement("span");
+      lbl.className = "dwell-bucket-label";
+      lbl.textContent = meta.label;
+      labelGrp.appendChild(dot);
+      labelGrp.appendChild(lbl);
+
+      var track = document.createElement("div");
+      track.className = "dwell-bucket-track";
+      var fill = document.createElement("div");
+      fill.className = "dwell-bucket-fill " + meta.segCls;
+      fill.style.width = (cnt > 0 ? Math.max(3, Math.min(100, pctFloat)) : 0).toFixed(1) + "%";
+      track.appendChild(fill);
+
+      var counts = document.createElement("div");
+      counts.className = "dwell-bucket-counts";
+      var valSpan = document.createElement("span");
+      valSpan.className = "dwell-bucket-val";
+      valSpan.textContent = cnt.toLocaleString();
+      var pctSpan = document.createElement("span");
+      pctSpan.className = "dwell-bucket-pct";
+      pctSpan.textContent = totalVisits > 0 ? (Math.round(pctFloat) + "%") : "0%";
+      counts.appendChild(valSpan);
+      counts.appendChild(pctSpan);
+
+      row.appendChild(labelGrp);
+      row.appendChild(track);
+      row.appendChild(counts);
+      bucketsListEl.appendChild(row);
+    });
+
+    if (provEl) {
+      if (beaconVisits > 0 && backfilledVisits > 0) {
+        provEl.textContent =
+          "Foreground tab time (" +
+          beaconVisits.toLocaleString() +
+          " live beacon " +
+          (beaconVisits === 1 ? "visit" : "visits") +
+          " + " +
+          backfilledVisits.toLocaleString() +
+          " backfilled Music Map " +
+          (backfilledVisits === 1 ? "session" : "sessions") +
+          " · " +
+          formatDwellDuration(avgSec) +
+          " avg).";
+      } else if (backfilledVisits > 0 && beaconVisits === 0) {
+        provEl.textContent =
+          "Showing " +
+          backfilledVisits.toLocaleString() +
+          " backfilled Music Map listening " +
+          (backfilledVisits === 1 ? "session" : "sessions") +
+          " (" +
+          formatDwellDuration(avgSec) +
+          " avg); Groove Explorer & portfolio beacons accumulate live from today.";
+      } else if (beaconVisits > 0) {
+        provEl.textContent =
+          "Foreground tab time across " +
+          beaconVisits.toLocaleString() +
+          " cookieless visibility-beacon " +
+          (beaconVisits === 1 ? "visit" : "visits") +
+          " (" +
+          formatDwellDuration(avgSec) +
+          " avg).";
+      } else {
+        provEl.textContent =
+          "Cookieless visibility beacon active across Groove Explorer & portfolio — dwell buckets populate as visits arrive.";
+      }
+    }
+
+    if (pagesCountEl) {
+      pagesCountEl.textContent =
+        filteredPages.length + (filteredPages.length === 1 ? " page" : " pages");
+    }
+
+    if (!filteredPages.length) {
+      var emptyP = document.createElement("p");
+      emptyP.className = "empty-hint";
+      emptyP.textContent =
+        state.audience === "owner"
+          ? "No owner dwell sessions recorded in this window."
+          : "No dwell sessions recorded for this scope yet — new Groove Explorer & portfolio visits appear automatically.";
+      pagesListEl.appendChild(emptyP);
+      return;
+    }
+
+    filteredPages.slice(0, 12).forEach(function (pg) {
+      var pVisits = Number(pg.total_visits || 0);
+      var pBuckets = pg.buckets || {};
+      var prow = document.createElement("div");
+      prow.className = "dwell-page-row";
+
+      var mainCol = document.createElement("div");
+      mainCol.className = "dwell-page-main";
+
+      var titleLine = document.createElement("div");
+      titleLine.className = "page-row-title-line";
+
+      var titleSpan = document.createElement("span");
+      titleSpan.className = "page-row-title";
+      titleSpan.textContent = pg.page_title || pg.page_path || "/";
+      titleLine.appendChild(titleSpan);
+
+      if (pg.url && /^https?:\/\//i.test(String(pg.url))) {
+        var extA = document.createElement("a");
+        extA.className = "page-ext-anchor";
+        extA.href = String(pg.url);
+        extA.target = "_blank";
+        extA.rel = "noopener noreferrer";
+        extA.title = "Open " + String(pg.url);
+        extA.setAttribute("aria-label", "Open " + (pg.page_title || pg.page_path) + " in new tab");
+        var extIc = document.createElement("span");
+        extIc.className = "material-symbols-outlined";
+        extIc.setAttribute("aria-hidden", "true");
+        extIc.textContent = "open_in_new";
+        extA.appendChild(extIc);
+        titleLine.appendChild(extA);
+      }
+
+      var subLine = document.createElement("div");
+      subLine.className = "page-row-sub";
+      var subBits = [
+        pVisits.toLocaleString() + (pVisits === 1 ? " visit" : " visits"),
+        formatDwellDuration(pg.median_dwell_sec) + " median",
+        formatDwellDuration(pg.avg_dwell_sec) + " avg"
+      ];
+      if (!filterDomain && pg.site) {
+        subBits.push(pg.site);
+      }
+      subLine.textContent = subBits.join(" · ");
+
+      mainCol.appendChild(titleLine);
+      mainCol.appendChild(subLine);
+
+      var rightCol = document.createElement("div");
+      rightCol.className = "dwell-page-right";
+
+      var miniBar = document.createElement("div");
+      miniBar.className = "dwell-page-mini-bar";
+      appendStackedSegments(miniBar, pBuckets, pVisits);
+
+      var chips = document.createElement("div");
+      chips.className = "dwell-page-chips";
+      DWELL_BUCKET_META.forEach(function (meta) {
+        var cVal = Number(pBuckets[meta.key] || 0);
+        var chip = document.createElement("span");
+        chip.className = "dwell-chip-item";
+        var dot = document.createElement("span");
+        dot.className = "dwell-bucket-dot " + meta.dotCls;
+        dot.setAttribute("aria-hidden", "true");
+        var txt = document.createElement("span");
+        txt.textContent = meta.shortLabel + " ";
+        var strong = document.createElement("strong");
+        strong.textContent = cVal.toLocaleString();
+        chip.appendChild(dot);
+        chip.appendChild(txt);
+        chip.appendChild(strong);
+        chips.appendChild(chip);
+      });
+
+      rightCol.appendChild(miniBar);
+      rightCol.appendChild(chips);
+
+      prow.appendChild(mainCol);
+      prow.appendChild(rightCol);
+      pagesListEl.appendChild(prow);
+    });
+  }
+
+  function buildEmptyDwellPayload(reqAudience, reqRange) {
+    return {
+      ok: true,
+      audience: reqAudience,
+      range: reqRange,
+      summary: {
+        total_visits: 0,
+        total_dwell_sec: 0,
+        avg_dwell_sec: 0,
+        median_dwell_sec: 0,
+        bounce_rate_pct: 0,
+        engaged_30s_plus_pct: 0,
+        beacon_visits: 0,
+        backfilled_visits: 0
+      },
+      buckets: {
+        bounce_lt_5s: 0,
+        short_5_30s: 0,
+        engaged_30_120s: 0,
+        deep_120s_plus: 0
+      },
+      by_site: {},
+      by_page: []
+    };
+  }
+
+  function fetchDwellDataset(reqAudience, reqRange, forceRefresh) {
+    var cacheKey = reqAudience + ":" + reqRange;
+    if (!forceRefresh && viewCache.dwell[cacheKey]) {
+      return Promise.resolve(viewCache.dwell[cacheKey].data);
+    }
+    if (!forceRefresh && inFlightFetches.dwell[cacheKey]) {
+      return inFlightFetches.dwell[cacheKey];
+    }
+    var reqEpoch = cacheEpoch;
+    var apiBase = getMusicMapApiBase();
+    var p = (async function () {
+      try {
+        var freshParam = forceRefresh ? "&fresh=1" : "";
+        var resp = await fetch(
+          apiBase +
+            "/api/dwell?range=" +
+            encodeURIComponent(reqRange) +
+            "&audience=" +
+            encodeURIComponent(reqAudience) +
+            freshParam,
+          {
+            method: "GET",
+            mode: "cors",
+            credentials: "omit",
+            cache: forceRefresh ? "no-store" : "default"
+          }
+        );
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        var json = await resp.json();
+        if (json && json.ok) {
+          if (reqEpoch === cacheEpoch) {
+            viewCache.dwell[cacheKey] = { data: json, fetchedAt: new Date() };
+          }
+          return json;
+        }
+        throw new Error("Invalid dwell payload");
+      } catch (_) {
+        try {
+          var snap = await fetchDecryptedSnapshot(Boolean(forceRefresh));
+          var snapMap = reqAudience === "owner"
+            ? (snap && snap.pageDwellOwner)
+            : (snap && snap.pageDwell);
+          if (snapMap && snapMap[reqRange]) {
+            if (reqEpoch === cacheEpoch) {
+              viewCache.dwell[cacheKey] = { data: snapMap[reqRange], fetchedAt: new Date() };
+            }
+            return snapMap[reqRange];
+          }
+        } catch (_snapErr) {}
+
+        var emptyDwell = buildEmptyDwellPayload(reqAudience, reqRange);
+        if (reqEpoch === cacheEpoch) {
+          viewCache.dwell[cacheKey] = { data: emptyDwell, fetchedAt: new Date() };
+        }
+        return emptyDwell;
+      }
+    })();
+
+    if (!forceRefresh) {
+      inFlightFetches.dwell[cacheKey] = p;
+    }
+    p.finally(function () {
+      if (inFlightFetches.dwell[cacheKey] === p) {
+        delete inFlightFetches.dwell[cacheKey];
+      }
+    });
+    return p;
+  }
+
+  function loadDwellBuckets(expectedSeq, forceRefresh) {
+    var reqAudience = state.audience;
+    var effRange = getEffectiveDwellRange();
+    var cacheKey = reqAudience + ":" + effRange;
+
+    if (!forceRefresh && viewCache.dwell[cacheKey]) {
+      renderDwellBucketsCard(viewCache.dwell[cacheKey].data);
+      return Promise.resolve();
+    }
+
+    setDwellLoading();
+    return fetchDwellDataset(reqAudience, effRange, forceRefresh).then(function (data) {
+      if (expectedSeq !== state.loadSeq || reqAudience !== state.audience || effRange !== getEffectiveDwellRange()) {
+        return;
+      }
+      renderDwellBucketsCard(data);
+    });
+  }
+
+  // --------------------------------------------------------------------------
   // Load Orchestrator, Synchronous Cache Switcher & Warm Prefetch
   // --------------------------------------------------------------------------
   function tryRenderActiveViewFromCache() {
@@ -4547,12 +5038,14 @@
     var range = state.range;
     var site = state.site;
     var popRange = getEffectivePopmapRange();
+    var dwellRange = getEffectiveDwellRange();
 
     if (aud === "owner") {
       var ownerHot = viewCache.hotlist["owner:" + range];
       var ownerPop = viewCache.popular["owner:" + popRange];
       var ownerWl = viewCache.waitlist["owner:" + range];
-      if (!ownerHot || !ownerPop || !ownerWl || !catalogGeometryCache) {
+      var ownerDwell = viewCache.dwell["owner:" + dwellRange];
+      if (!ownerHot || !ownerPop || !ownerWl || !ownerDwell || !catalogGeometryCache) {
         return false;
       }
       state.loading = false;
@@ -4560,6 +5053,7 @@
       if (rBtnOwner) rBtnOwner.classList.remove("is-spinning");
 
       syncAudienceChrome();
+      renderDwellBucketsCard(ownerDwell.data);
       renderMusicMapHotlist(ownerHot.data);
       state.lastPopular = ownerPop.data;
       paintPopularityCanvas();
@@ -4581,7 +5075,11 @@
     var visHot = needMusicMap ? viewCache.hotlist["visitors:" + range] : null;
     var visPop = needMusicMap ? viewCache.popular["visitors:" + popRange] : null;
     var visWl = needSangha ? viewCache.waitlist["visitors:" + range] : null;
+    var visDwell = viewCache.dwell["visitors:" + dwellRange];
 
+    if (!visDwell) {
+      return false;
+    }
     if (needMusicMap && (!visHot || !visPop || !catalogGeometryCache)) {
       return false;
     }
@@ -4595,6 +5093,7 @@
 
     syncAudienceChrome();
     renderDashboard(gcData, { breakdownsPending: false, rangeKey: range, siteKey: site });
+    renderDwellBucketsCard(visDwell.data);
     if (needMusicMap) {
       renderMusicMapHotlist(visHot.data);
       state.lastPopular = visPop.data;
@@ -4619,6 +5118,7 @@
     ["visitors", "owner"].forEach(function (aud) {
       popRanges.forEach(function (pr) {
         fetchPopularDataset(aud, pr, false).catch(function () {});
+        fetchDwellDataset(aud, pr, false).catch(function () {});
       });
     });
 
@@ -4674,6 +5174,7 @@
       }
       try {
         await Promise.all([
+          loadDwellBuckets(seq, Boolean(forceRefresh)),
           loadMusicMapHotlist(seq, Boolean(forceRefresh)),
           loadSanghaWaitlist(seq, Boolean(forceRefresh))
         ]);
@@ -4704,9 +5205,10 @@
       setAllPanelsLoading();
     }
 
+    var dwellPromise = loadDwellBuckets(seq, Boolean(forceRefresh));
     var mmPromise = loadMusicMapHotlist(seq, Boolean(forceRefresh));
     var wlPromise = loadSanghaWaitlist(seq, Boolean(forceRefresh));
-    Promise.allSettled([mmPromise, wlPromise]).then(function () {
+    Promise.allSettled([dwellPromise, mmPromise, wlPromise]).then(function () {
       if (seq === state.loadSeq && session) {
         scheduleWarmPrefetch();
       }
@@ -4728,7 +5230,7 @@
           renderDashboard(gcMerged, { breakdownsPending: false, rangeKey: reqRange, siteKey: reqSite });
         }
       }
-      await Promise.allSettled([mmPromise, wlPromise]);
+      await Promise.allSettled([dwellPromise, mmPromise, wlPromise]);
       if (seq === state.loadSeq && session) {
         scheduleWarmPrefetch();
       }
@@ -4768,6 +5270,7 @@
           if (!session || !res) return;
           var migEvents = Number(res.migrated_events || 0) > 0;
           var migWl = Number(res.migrated_waitlist || 0) > 0;
+          var migDwell = Number(res.migrated_dwell || 0) > 0;
           if (migEvents) {
             viewCache.hotlist = Object.create(null);
             viewCache.popular = Object.create(null);
@@ -4778,6 +5281,12 @@
           if (migWl) {
             viewCache.waitlist = Object.create(null);
             loadSanghaWaitlist(state.loadSeq, true).then(function () {
+              scheduleWarmPrefetch();
+            });
+          }
+          if (migDwell) {
+            viewCache.dwell = Object.create(null);
+            loadDwellBuckets(state.loadSeq, true).then(function () {
               scheduleWarmPrefetch();
             });
           }
@@ -4811,6 +5320,7 @@
     state.lastHotlist = null;
     state.lastPopular = null;
     state.lastSanghaWaitlist = null;
+    state.lastDwell = null;
     state.popmapHoverId = null;
     state.popmapPinnedId = null;
     stopPopmapTween();
@@ -4820,6 +5330,7 @@
     syncPopmapZoomControlsUI();
     state.loadSeq++;
     clearSanghaWaitlistDom();
+    clearDwellDom();
     try {
       localStorage.removeItem(SESSION_STORAGE_KEY);
     } catch (_) {}
@@ -5023,8 +5534,10 @@
           viewCache.hotlist = Object.create(null);
           viewCache.popular = Object.create(null);
           viewCache.waitlist = Object.create(null);
+          viewCache.dwell = Object.create(null);
           var seq = ++state.loadSeq;
           Promise.all([
+            loadDwellBuckets(seq, true),
             loadMusicMapHotlist(seq, true),
             loadSanghaWaitlist(seq, true)
           ]).then(function () {
@@ -5515,6 +6028,19 @@
         if (state.lastHotlist) {
           renderMusicMapHotlist(state.lastHotlist);
         }
+      });
+    });
+
+    // Dwell Time Buckets scope tabs (window vs all)
+    document.querySelectorAll("[data-dwell-scope]").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        var sc = tab.getAttribute("data-dwell-scope");
+        if (!sc || sc === state.dwellScope) return;
+        state.dwellScope = sc;
+        syncDwellScopeButtons();
+        loadDwellBuckets(state.loadSeq, false).then(function () {
+          scheduleWarmPrefetch();
+        });
       });
     });
 
