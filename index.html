@@ -188,18 +188,18 @@
       --bar-h: 56px;
       --ease-std: cubic-bezier(0.2, 0, 0, 1);
       --thumb-base: 56px;
-      --thumb-zoom: 168px;
-      --panel-w: 212px;
+      --thumb-zoom: 156px;
+      --panel-w: 224px;
       --panel-pad: 14px;
-      --panel-top-offset: -98px;
-      --panel-top-pad: 188px;
+      --panel-top-offset: -90px;
+      --panel-top-pad: 174px;
     }
 
     @media (max-width: 768px) {
       :root {
         --thumb-base: 52px;
         --thumb-zoom: 156px;
-        --panel-w: 200px;
+        --panel-w: 204px;
         --panel-pad: 14px;
         --panel-top-offset: -92px;
         --panel-top-pad: 178px;
@@ -397,22 +397,35 @@
       --cat-lod-alpha: 1;
       --node-title-lod-alpha: 1;
       --node-detail-lod-alpha: 0;
-      --rest-thumb-scale: 0.3333333;
+      --rest-thumb-scale: 0.35897;
       --rest-half-px: 28px;
       position: relative;
+      z-index: 20;
       width: 100%;
-      height: clamp(348px, 41dvh, 392px);
-      min-height: 348px;
+      height: clamp(364px, 42dvh, 400px);
+      min-height: 364px;
       background: radial-gradient(
         ellipse 82% 78% at 50% 48%,
         var(--md-sys-color-surface-container-lowest),
         var(--md-sys-color-surface-container-low) 84%
       );
       border-radius: 20px;
-      overflow: hidden;
+      overflow: visible;
       user-select: none;
       touch-action: pan-y pinch-zoom;
       cursor: grab;
+    }
+
+    .constellation-stage.is-camera-transformed:not(.has-active-node) {
+      overflow: hidden;
+    }
+
+    .stage-backdrop {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      overflow: hidden;
+      pointer-events: none;
     }
 
     .constellation-stage.is-dragging,
@@ -1195,41 +1208,43 @@
 
   <main class="page-main">
     <section id="constellation-stage" class="constellation-stage" aria-label="Projects grouped by similarity">
-      <canvas id="dot-grid-canvas" class="dot-grid-canvas" aria-hidden="true"></canvas>
+      <div class="stage-backdrop" aria-hidden="true">
+        <canvas id="dot-grid-canvas" class="dot-grid-canvas"></canvas>
 
-      <svg id="constellation-svg" class="constellation-svg" aria-hidden="true">
-        <defs>
-          <radialGradient id="halo-music" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="var(--md-sys-color-cluster-music)" stop-opacity="1" />
-            <stop offset="100%" stop-color="var(--md-sys-color-cluster-music)" stop-opacity="0" />
-          </radialGradient>
-          <radialGradient id="halo-music-create" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="var(--md-sys-color-cluster-music-create)" stop-opacity="1" />
-            <stop offset="100%" stop-color="var(--md-sys-color-cluster-music-create)" stop-opacity="0" />
-          </radialGradient>
-          <radialGradient id="halo-experiments" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="var(--md-sys-color-cluster-exp)" stop-opacity="1" />
-            <stop offset="100%" stop-color="var(--md-sys-color-cluster-exp)" stop-opacity="0" />
-          </radialGradient>
-          <radialGradient id="halo-tools" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="var(--md-sys-color-cluster-tools)" stop-opacity="1" />
-            <stop offset="100%" stop-color="var(--md-sys-color-cluster-tools)" stop-opacity="0" />
-          </radialGradient>
-          <mask id="edge-label-mask" maskUnits="userSpaceOnUse">
-            <rect id="edge-mask-bg" x="0" y="0" width="100%" height="100%" fill="#ffffff" />
-            <g id="edge-mask-cutouts"></g>
-          </mask>
-        </defs>
-        <g id="svg-halos"></g>
-        <g id="svg-edges" mask="url(#edge-label-mask)"></g>
-        <g id="svg-anchors"></g>
-      </svg>
+        <svg id="constellation-svg" class="constellation-svg">
+          <defs>
+            <radialGradient id="halo-music" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="var(--md-sys-color-cluster-music)" stop-opacity="1" />
+              <stop offset="100%" stop-color="var(--md-sys-color-cluster-music)" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="halo-music-create" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="var(--md-sys-color-cluster-music-create)" stop-opacity="1" />
+              <stop offset="100%" stop-color="var(--md-sys-color-cluster-music-create)" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="halo-experiments" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="var(--md-sys-color-cluster-exp)" stop-opacity="1" />
+              <stop offset="100%" stop-color="var(--md-sys-color-cluster-exp)" stop-opacity="0" />
+            </radialGradient>
+            <radialGradient id="halo-tools" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="var(--md-sys-color-cluster-tools)" stop-opacity="1" />
+              <stop offset="100%" stop-color="var(--md-sys-color-cluster-tools)" stop-opacity="0" />
+            </radialGradient>
+            <mask id="edge-label-mask" maskUnits="userSpaceOnUse">
+              <rect id="edge-mask-bg" x="0" y="0" width="100%" height="100%" fill="#ffffff" />
+              <g id="edge-mask-cutouts"></g>
+            </mask>
+          </defs>
+          <g id="svg-halos"></g>
+          <g id="svg-edges" mask="url(#edge-label-mask)"></g>
+          <g id="svg-anchors"></g>
+        </svg>
 
-      <div id="territory-landmarks" class="territory-landmarks">
-        <h2 class="territory-header" data-territory="music">Music</h2>
-        <h2 class="territory-header" data-territory="music-creation">Music creation</h2>
-        <h2 class="territory-header" data-territory="experiments">Experiments</h2>
-        <h2 class="territory-header" data-territory="tools">Tools</h2>
+        <div id="territory-landmarks" class="territory-landmarks">
+          <h2 class="territory-header" data-territory="music">Music</h2>
+          <h2 class="territory-header" data-territory="music-creation">Music creation</h2>
+          <h2 class="territory-header" data-territory="experiments">Experiments</h2>
+          <h2 class="territory-header" data-territory="tools">Tools</h2>
+        </div>
       </div>
 
       <div id="links-container" class="nodes-layer">
@@ -1424,9 +1439,9 @@
     <section id="projects-stream" class="projects-stream" aria-label="Project demos">
       <article id="project-groove-explorer" class="project-showcase">
         <div class="showcase-media-wrap">
-          <video class="showcase-video" autoplay loop muted playsinline preload="auto" poster="demos/groove-explorer.webp?v=18" width="1152" height="720" aria-label="Groove Explorer in action">
-            <source src="demos/groove-explorer.webm?v=18" type="video/webm">
-            <source src="demos/groove-explorer.mp4?v=18" type="video/mp4">
+          <video class="showcase-video" autoplay loop muted playsinline preload="auto" poster="demos/groove-explorer.webp?v=19" width="1152" height="720" aria-label="Groove Explorer in action">
+            <source src="demos/groove-explorer.webm?v=19" type="video/webm">
+            <source src="demos/groove-explorer.mp4?v=19" type="video/mp4">
           </video>
         </div>
         <div class="showcase-meta">
@@ -1443,9 +1458,9 @@
 
       <article id="project-sangha-looper" class="project-showcase">
         <div class="showcase-media-wrap">
-          <video class="showcase-video" autoplay loop muted playsinline preload="metadata" poster="demos/sangha-looper.webp?v=18" width="1152" height="720" aria-label="Sangha Looper in action">
-            <source src="demos/sangha-looper.webm?v=18" type="video/webm">
-            <source src="demos/sangha-looper.mp4?v=18" type="video/mp4">
+          <video class="showcase-video" autoplay loop muted playsinline preload="metadata" poster="demos/sangha-looper.webp?v=19" width="1152" height="720" aria-label="Sangha Looper in action">
+            <source src="demos/sangha-looper.webm?v=19" type="video/webm">
+            <source src="demos/sangha-looper.mp4?v=19" type="video/mp4">
           </video>
         </div>
         <div class="showcase-meta">
@@ -1462,9 +1477,9 @@
 
       <article id="project-crystal-transformer" class="project-showcase">
         <div class="showcase-media-wrap">
-          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/crystal-transformer.webp?v=18" width="1152" height="720" aria-label="Crystal Transformer in action">
-            <source src="demos/crystal-transformer.webm?v=18" type="video/webm">
-            <source src="demos/crystal-transformer.mp4?v=18" type="video/mp4">
+          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/crystal-transformer.webp?v=19" width="1152" height="720" aria-label="Crystal Transformer in action">
+            <source src="demos/crystal-transformer.webm?v=19" type="video/webm">
+            <source src="demos/crystal-transformer.mp4?v=19" type="video/mp4">
           </video>
         </div>
         <div class="showcase-meta">
@@ -1481,9 +1496,9 @@
 
       <article id="project-music-map" class="project-showcase">
         <div class="showcase-media-wrap">
-          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/music-map.webp?v=18" width="1152" height="720" aria-label="Music Map in action">
-            <source src="demos/music-map.webm?v=18" type="video/webm">
-            <source src="demos/music-map.mp4?v=18" type="video/mp4">
+          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/music-map.webp?v=19" width="1152" height="720" aria-label="Music Map in action">
+            <source src="demos/music-map.webm?v=19" type="video/webm">
+            <source src="demos/music-map.mp4?v=19" type="video/mp4">
           </video>
         </div>
         <div class="showcase-meta">
@@ -1500,9 +1515,9 @@
 
       <article id="project-enso-soundscapes" class="project-showcase">
         <div class="showcase-media-wrap">
-          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/enso-soundscapes.webp?v=18" width="1152" height="720" aria-label="Enso Soundscapes in action">
-            <source src="demos/enso-soundscapes.webm?v=18" type="video/webm">
-            <source src="demos/enso-soundscapes.mp4?v=18" type="video/mp4">
+          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/enso-soundscapes.webp?v=19" width="1152" height="720" aria-label="Enso Soundscapes in action">
+            <source src="demos/enso-soundscapes.webm?v=19" type="video/webm">
+            <source src="demos/enso-soundscapes.mp4?v=19" type="video/mp4">
           </video>
         </div>
         <div class="showcase-meta">
@@ -1519,9 +1534,9 @@
 
       <article id="project-lifesim" class="project-showcase">
         <div class="showcase-media-wrap">
-          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/lifesim.webp?v=18" width="1152" height="720" aria-label="LifeSim in action">
-            <source src="demos/lifesim.webm?v=18" type="video/webm">
-            <source src="demos/lifesim.mp4?v=18" type="video/mp4">
+          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/lifesim.webp?v=19" width="1152" height="720" aria-label="LifeSim in action">
+            <source src="demos/lifesim.webm?v=19" type="video/webm">
+            <source src="demos/lifesim.mp4?v=19" type="video/mp4">
           </video>
         </div>
         <div class="showcase-meta">
@@ -1538,9 +1553,9 @@
 
       <article id="project-prismata-ui" class="project-showcase">
         <div class="showcase-media-wrap">
-          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/prismata-ui.webp?v=18" width="1152" height="720" aria-label="Prismata UI in action">
-            <source src="demos/prismata-ui.webm?v=18" type="video/webm">
-            <source src="demos/prismata-ui.mp4?v=18" type="video/mp4">
+          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/prismata-ui.webp?v=19" width="1152" height="720" aria-label="Prismata UI in action">
+            <source src="demos/prismata-ui.webm?v=19" type="video/webm">
+            <source src="demos/prismata-ui.mp4?v=19" type="video/mp4">
           </video>
         </div>
         <div class="showcase-meta">
@@ -1557,9 +1572,9 @@
 
       <article id="project-hybridizer" class="project-showcase">
         <div class="showcase-media-wrap">
-          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/hybridizer.webp?v=18" width="1152" height="720" aria-label="Hybridizer in action">
-            <source src="demos/hybridizer.webm?v=18" type="video/webm">
-            <source src="demos/hybridizer.mp4?v=18" type="video/mp4">
+          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/hybridizer.webp?v=19" width="1152" height="720" aria-label="Hybridizer in action">
+            <source src="demos/hybridizer.webm?v=19" type="video/webm">
+            <source src="demos/hybridizer.mp4?v=19" type="video/mp4">
           </video>
         </div>
         <div class="showcase-meta">
@@ -1576,9 +1591,9 @@
 
       <article id="project-film-lab" class="project-showcase">
         <div class="showcase-media-wrap">
-          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/film-lab.webp?v=18" width="1152" height="720" aria-label="Film Lab in action">
-            <source src="demos/film-lab.webm?v=18" type="video/webm">
-            <source src="demos/film-lab.mp4?v=18" type="video/mp4">
+          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/film-lab.webp?v=19" width="1152" height="720" aria-label="Film Lab in action">
+            <source src="demos/film-lab.webm?v=19" type="video/webm">
+            <source src="demos/film-lab.mp4?v=19" type="video/mp4">
           </video>
         </div>
         <div class="showcase-meta">
@@ -1716,6 +1731,7 @@
       var sh = 800;
       var dpr = 1;
       var zoom = { k: 1, x: 0, y: 0 };
+      var cssMetrics = { thumbBase: 56, thumbZoom: 156, panelW: 224, topOffset: 90 };
       var dotGridRgb = [95, 102, 114];
 
       // Cached world coordinates & persistent SVG element references for 0-churn 60fps camera frames
@@ -1998,8 +2014,9 @@
         var catAlpha = mobile ? 1 : (1 - smoothstep(1.15, 1.68, k));
         var nodeTitleAlpha = mobile ? 1 : smoothstep(0.67, 0.96, k);
         var nodeDetailAlpha = mobile ? 0 : smoothstep(1.22, 1.72, k);
-        var restScale = mobile ? 0.3333333 : clamp(0.3333333 * Math.pow(k, 0.58), 0.21, 0.68);
-        var restHalfPx = mobile ? 28 : (90 * restScale);
+        var baseRatio = cssMetrics.thumbBase / cssMetrics.thumbZoom;
+        var restScale = mobile ? baseRatio : clamp(baseRatio * Math.pow(k, 0.58), 0.21, 0.72);
+        var restHalfPx = mobile ? (cssMetrics.thumbBase * 0.5) : ((cssMetrics.thumbZoom * 0.5) * restScale);
 
         lastLodTelemetry.catAlpha = catAlpha;
         lastLodTelemetry.nodeTitleAlpha = nodeTitleAlpha;
@@ -2066,14 +2083,14 @@
           }
         });
 
-        // 2. Project nodes & keep 3x hover preview cards dynamically clamped inside viewport
+        // 2. Project nodes & keep hover preview cards dynamically clamped using live CSS metrics
         var screenPos = {};
-        var panelW = mobile ? 204 : 212;
+        var panelW = cssMetrics.panelW;
         var halfPanelW = panelW / 2;
-        var topOffset = mobile ? 102 : 106;
+        var topOffset = cssMetrics.topOffset;
         var edgeMarginX = mobile ? 14 : 18;
-        var edgeMarginTop = 12;
-        var edgeMarginBot = 16;
+        var edgeMarginTop = 10;
+        var edgeMarginBot = 12;
 
         nodeEls.forEach(function (el) {
           var id = el.getAttribute("data-id");
@@ -2147,6 +2164,12 @@
         if (mobile) {
           stage.style.setProperty("--mobile-stage-h", MOBILE_STAGE_H + "px");
         }
+
+        var rootCs = getComputedStyle(document.documentElement);
+        cssMetrics.thumbBase = parseFloat(rootCs.getPropertyValue("--thumb-base")) || (mobile ? 52 : 56);
+        cssMetrics.thumbZoom = parseFloat(rootCs.getPropertyValue("--thumb-zoom")) || 156;
+        cssMetrics.panelW = parseFloat(rootCs.getPropertyValue("--panel-w")) || (mobile ? 204 : 224);
+        cssMetrics.topOffset = Math.abs(parseFloat(rootCs.getPropertyValue("--panel-top-offset"))) || (mobile ? 92 : 90);
 
         var prevSw = sw;
         var prevSh = sh;
