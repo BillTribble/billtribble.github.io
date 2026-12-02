@@ -92,7 +92,7 @@
         }
       } catch (_) {}
 
-      var mode = "dark";
+      var mode = "auto";
       try {
         var qTheme = new URLSearchParams(window.location.search).get("theme");
         var saved = localStorage.getItem("btmm.theme") || localStorage.getItem("gm3_theme_mode");
@@ -187,12 +187,28 @@
       --font-sans: var(--md-ref-typeface-plain);
       --bar-h: 56px;
       --ease-std: cubic-bezier(0.2, 0, 0, 1);
-      --thumb-base: 56px;
-      --thumb-zoom: 156px;
-      --panel-w: 224px;
-      --panel-pad: 14px;
-      --panel-top-offset: -90px;
-      --panel-top-pad: 174px;
+      --thumb-base: 68px;
+      --thumb-zoom: 180px;
+      --panel-w: 220px;
+      --panel-pad: 15px;
+      --panel-top-offset: -110px;
+      --panel-top-pad: 212px;
+    }
+
+    @media (min-width: 1680px) {
+      :root {
+        --thumb-base: 74px;
+        --thumb-zoom: 192px;
+        --panel-w: 232px;
+        --panel-top-offset: -116px;
+        --panel-top-pad: 224px;
+      }
+    }
+
+    @media (max-width: 1100px) and (min-width: 769px) {
+      :root {
+        --thumb-base: 62px;
+      }
     }
 
     @media (max-width: 768px) {
@@ -390,24 +406,34 @@
       stroke-width: 1.9;
       stroke-linecap: round;
       stroke-linejoin: round;
+      pointer-events: none;
     }
 
-    /* Spatial Constellation Banner (Top Panoramic Strip) */
+    #theme-toggle-icon,
+    .home-pill-btn svg,
+    .stage-reset-pill svg,
+    .node-open-pill svg,
+    .showcase-btn svg {
+      pointer-events: none;
+    }
+
+    /* Spatial Constellation Stage (~2/3 Viewport Height & Wide Panoramic Canvas) */
     .constellation-stage {
       --cat-lod-alpha: 1;
       --node-title-lod-alpha: 1;
       --node-detail-lod-alpha: 0;
-      --rest-thumb-scale: 0.35897;
-      --rest-half-px: 28px;
+      --rest-thumb-scale: 0.37778;
+      --rest-half-px: 34px;
       position: relative;
       z-index: 20;
       width: 100%;
-      height: clamp(364px, 42dvh, 400px);
-      min-height: 364px;
+      height: 62.5vh;
+      height: clamp(500px, 62.5dvh, 880px);
+      min-height: 500px;
       background: radial-gradient(
-        ellipse 82% 78% at 50% 48%,
+        ellipse 86% 80% at 50% 48%,
         var(--md-sys-color-surface-container-lowest),
-        var(--md-sys-color-surface-container-low) 84%
+        var(--md-sys-color-surface-container-low) 86%
       );
       border-radius: 20px;
       overflow: visible;
@@ -629,7 +655,7 @@
       display: inline-block;
       padding: 2px 6px;
       font-family: var(--font-display);
-      font-size: 16.5px;
+      font-size: 18px;
       font-weight: 700;
       letter-spacing: -0.02em;
       color: color-mix(in srgb, var(--cluster-accent) 52%, var(--md-sys-color-on-surface));
@@ -815,7 +841,7 @@
 
     .node-rest-title {
       font-family: var(--font-sans);
-      font-size: 13px;
+      font-size: 13.5px;
       font-weight: 600;
       letter-spacing: -0.01em;
       line-height: 1.25;
@@ -829,6 +855,12 @@
       opacity: var(--node-title-lod-alpha, 1);
       pointer-events: auto;
       transition: opacity 140ms var(--ease-std), transform 180ms var(--ease-std);
+    }
+
+    @media (max-width: 768px) {
+      .node-rest-title {
+        font-size: 13px;
+      }
     }
 
     .constellation-stage.is-node-title-lod-hidden .node-rest-title {
@@ -920,7 +952,7 @@
       width: 100%;
       max-width: 1040px;
       margin: 0 auto;
-      padding: 48px 24px 88px;
+      padding: 28px 24px 88px;
       display: flex;
       flex-direction: column;
       gap: 72px;
@@ -1626,39 +1658,39 @@
         music: {
           colorVar: "var(--md-sys-color-cluster-music)",
           gradId: "halo-music",
-          desktop: { hx: 0.19, hy: 0.055, cx: 0.19, cy: 0.50, rx: 0.16, ry: 0.36 },
+          desktop: { hx: 0.175, hy: 0.05, cx: 0.175, cy: 0.49, rx: 0.19, ry: 0.39 },
           mobile: { hx: 0.50, hy: 26, cx: 0.50, cy: 112, rx: 155, ry: 88 }
         },
         "music-creation": {
           colorVar: "var(--md-sys-color-cluster-music-create)",
           gradId: "halo-music-create",
-          desktop: { hx: 0.435, hy: 0.16, cx: 0.435, cy: 0.49, rx: 0.10, ry: 0.28 },
+          desktop: { hx: 0.445, hy: 0.15, cx: 0.445, cy: 0.42, rx: 0.11, ry: 0.29 },
           mobile: { hx: 0.26, hy: 214, cx: 0.26, cy: 268, rx: 95, ry: 68 }
         },
         experiments: {
           colorVar: "var(--md-sys-color-cluster-exp)",
           gradId: "halo-experiments",
-          desktop: { hx: 0.80, hy: 0.055, cx: 0.80, cy: 0.50, rx: 0.17, ry: 0.38 },
+          desktop: { hx: 0.818, hy: 0.05, cx: 0.818, cy: 0.52, rx: 0.19, ry: 0.41 },
           mobile: { hx: 0.50, hy: 344, cx: 0.50, cy: 440, rx: 162, ry: 102 }
         },
         tools: {
           colorVar: "var(--md-sys-color-cluster-tools)",
           gradId: "halo-tools",
-          desktop: { hx: 0.575, hy: 0.34, cx: 0.575, cy: 0.68, rx: 0.10, ry: 0.26 },
+          desktop: { hx: 0.575, hy: 0.50, cx: 0.575, cy: 0.75, rx: 0.11, ry: 0.27 },
           mobile: { hx: 0.74, hy: 214, cx: 0.74, cy: 268, rx: 95, ry: 68 }
         }
       };
 
       var NODE_COORDS = {
-        "music-map":           { nx: 0.19,  ny: 0.32, mx: 0.50, my: 74 },
-        "groove-explorer":     { nx: 0.085, ny: 0.69, mx: 0.18, my: 138 },
-        "enso-soundscapes":    { nx: 0.295, ny: 0.69, mx: 0.82, my: 138 },
-        "sangha-looper":       { nx: 0.435, ny: 0.49, mx: 0.26, my: 268 },
-        "film-lab":            { nx: 0.575, ny: 0.69, mx: 0.74, my: 268 },
-        "lifesim":             { nx: 0.80,  ny: 0.26, mx: 0.50, my: 388 },
-        "crystal-transformer": { nx: 0.69,  ny: 0.50, mx: 0.16, my: 442 },
-        "prismata-ui":         { nx: 0.91,  ny: 0.50, mx: 0.84, my: 442 },
-        "hybridizer":          { nx: 0.80,  ny: 0.74, mx: 0.50, my: 492 }
+        "music-map":           { nx: 0.175, ny: 0.27, mx: 0.50, my: 74 },
+        "groove-explorer":     { nx: 0.045, ny: 0.67, mx: 0.18, my: 138 },
+        "enso-soundscapes":    { nx: 0.305, ny: 0.67, mx: 0.82, my: 138 },
+        "sangha-looper":       { nx: 0.445, ny: 0.42, mx: 0.26, my: 268 },
+        "film-lab":            { nx: 0.575, ny: 0.76, mx: 0.74, my: 268 },
+        "lifesim":             { nx: 0.818, ny: 0.25, mx: 0.50, my: 388 },
+        "crystal-transformer": { nx: 0.68,  ny: 0.52, mx: 0.16, my: 442 },
+        "prismata-ui":         { nx: 0.955, ny: 0.52, mx: 0.84, my: 442 },
+        "hybridizer":          { nx: 0.818, ny: 0.80, mx: 0.50, my: 492 }
       };
 
       var DESKTOP_BRIDGES = [
@@ -1731,7 +1763,7 @@
       var sh = 800;
       var dpr = 1;
       var zoom = { k: 1, x: 0, y: 0 };
-      var cssMetrics = { thumbBase: 56, thumbZoom: 156, panelW: 224, topOffset: 90 };
+      var cssMetrics = { thumbBase: 68, thumbZoom: 180, panelW: 220, topOffset: 110 };
       var dotGridRgb = [95, 102, 114];
 
       // Cached world coordinates & persistent SVG element references for 0-churn 60fps camera frames
@@ -2166,16 +2198,16 @@
         }
 
         var rootCs = getComputedStyle(document.documentElement);
-        cssMetrics.thumbBase = parseFloat(rootCs.getPropertyValue("--thumb-base")) || (mobile ? 52 : 56);
-        cssMetrics.thumbZoom = parseFloat(rootCs.getPropertyValue("--thumb-zoom")) || 156;
-        cssMetrics.panelW = parseFloat(rootCs.getPropertyValue("--panel-w")) || (mobile ? 204 : 224);
-        cssMetrics.topOffset = Math.abs(parseFloat(rootCs.getPropertyValue("--panel-top-offset"))) || (mobile ? 92 : 90);
+        cssMetrics.thumbBase = parseFloat(rootCs.getPropertyValue("--thumb-base")) || (mobile ? 52 : 68);
+        cssMetrics.thumbZoom = parseFloat(rootCs.getPropertyValue("--thumb-zoom")) || (mobile ? 156 : 180);
+        cssMetrics.panelW = parseFloat(rootCs.getPropertyValue("--panel-w")) || (mobile ? 204 : 220);
+        cssMetrics.topOffset = Math.abs(parseFloat(rootCs.getPropertyValue("--panel-top-offset"))) || (mobile ? 92 : 110);
 
         var prevSw = sw;
         var prevSh = sh;
         var rect = stage.getBoundingClientRect();
         sw = Math.max(320, Math.round(rect.width || window.innerWidth));
-        sh = mobile ? MOBILE_STAGE_H : Math.max(340, Math.round(rect.height || 376));
+        sh = mobile ? MOBILE_STAGE_H : Math.max(480, Math.round(rect.height || 560));
         dpr = Math.min(2, window.devicePixelRatio || 1);
 
         if (dotCanvas) {
@@ -2193,11 +2225,11 @@
           edgeMaskBg.setAttribute("height", String(sh));
         }
 
-        var padX = mobile ? 24 : Math.max(76, Math.round(sw * 0.064));
-        var padT = mobile ? 0 : 24;
-        var padB = mobile ? 0 : 42;
+        var padX = mobile ? 24 : Math.max(56, Math.round(sw * 0.042));
+        var padT = mobile ? 0 : 30;
+        var padB = mobile ? 0 : 54;
         var spanW = Math.max(240, sw - padX * 2);
-        var spanH = Math.max(240, sh - padT - padB);
+        var spanH = Math.max(320, sh - padT - padB);
 
         worldTerritories = {};
         headerEls.forEach(function (hEl) {
@@ -2903,7 +2935,10 @@
         document.documentElement.setAttribute("data-theme", resolved);
         document.documentElement.setAttribute("data-theme-mode", mode);
         document.documentElement.style.colorScheme = resolved;
-        if (themeIcon) themeIcon.innerHTML = THEME_ICONS[mode] || THEME_ICONS.auto;
+        if (themeIcon && themeIcon.getAttribute("data-icon-state") !== mode) {
+          themeIcon.setAttribute("data-icon-state", mode);
+          themeIcon.innerHTML = THEME_ICONS[mode] || THEME_ICONS.auto;
+        }
         if (themeBtn) {
           var lbl = THEME_LABELS[mode] || THEME_LABELS.auto;
           themeBtn.setAttribute("aria-label", lbl);
@@ -2925,7 +2960,7 @@
       if (themeBtn) {
         themeBtn.addEventListener("click", function () {
           var cur = document.documentElement.getAttribute("data-theme-mode") || "auto";
-          var next = cur === "auto" ? "light" : (cur === "light" ? "dark" : "auto");
+          var next = cur === "auto" ? "dark" : (cur === "dark" ? "light" : "auto");
           applyThemeMode(next, true);
         });
       }
