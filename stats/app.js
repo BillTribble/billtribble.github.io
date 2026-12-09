@@ -110,6 +110,8 @@
     lastPopular: null,
     sanghaScope: "all",
     lastSanghaWaitlist: null,
+    geScope: "all",
+    lastGeWaitlist: null,
     dwellScope: "window",
     lastDwell: null
   };
@@ -128,6 +130,7 @@
     popular: Object.create(null),
     hotlist: Object.create(null),
     waitlist: Object.create(null),
+    geWaitlist: Object.create(null),
     dwell: Object.create(null)
   };
   var inFlightFetches = {
@@ -135,6 +138,7 @@
     popular: Object.create(null),
     hotlist: Object.create(null),
     waitlist: Object.create(null),
+    geWaitlist: Object.create(null),
     dwell: Object.create(null),
     snapshot: null
   };
@@ -152,11 +156,13 @@
     viewCache.popular = Object.create(null);
     viewCache.hotlist = Object.create(null);
     viewCache.waitlist = Object.create(null);
+    viewCache.geWaitlist = Object.create(null);
     viewCache.dwell = Object.create(null);
     inFlightFetches.gcMerged = Object.create(null);
     inFlightFetches.popular = Object.create(null);
     inFlightFetches.hotlist = Object.create(null);
     inFlightFetches.waitlist = Object.create(null);
+    inFlightFetches.geWaitlist = Object.create(null);
     inFlightFetches.dwell = Object.create(null);
     inFlightFetches.snapshot = null;
     if (clearSessionStorage) {
@@ -2412,6 +2418,12 @@
         ? "My Sangha waitlist tests"
         : "Sangha Looper — Early access waitlist";
     }
+    var geHeading = document.getElementById("ge-waitlist-heading");
+    if (geHeading) {
+      geHeading.textContent = isOwnerMode
+        ? "My Groove Explorer waitlist tests"
+        : "Groove Explorer — Max for Live waitlist";
+    }
 
     var dwellHeading = document.getElementById("dwell-card-heading");
     if (dwellHeading) {
@@ -2495,6 +2507,7 @@
     }
     if (nextShowsSangha) {
       candidates.push(document.getElementById("sangha-waitlist-card"));
+      candidates.push(document.getElementById("ge-waitlist-card"));
     }
 
     for (var i = 0; i < candidates.length; i++) {
@@ -2568,8 +2581,23 @@
     var showSangha = state.audience === "owner" || state.site === "all" || state.site === "billtribble";
     var card = document.getElementById("sangha-waitlist-card");
     if (card) card.hidden = !showSangha;
+    var geCard = document.getElementById("ge-waitlist-card");
+    if (geCard) geCard.hidden = !showSangha;
     syncSanghaScopeButtons();
+    syncGeScopeButtons();
     return showSangha;
+  }
+
+  function syncGeScopeButtons() {
+    var winBtn = document.getElementById("ge-scope-window-btn");
+    if (winBtn) {
+      winBtn.textContent = state.range === "today" ? "Today" : state.range;
+    }
+    document.querySelectorAll("[data-ge-scope]").forEach(function (btn) {
+      var active = btn.getAttribute("data-ge-scope") === state.geScope;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
   }
 
   function syncSanghaScopeButtons() {
@@ -4507,6 +4535,374 @@
   }
 
   // --------------------------------------------------------------------------
+  // Groove Explorer — Max for Live Waitlist (Cloudflare D1 + Owner-Gated PII)
+  // --------------------------------------------------------------------------
+  function getFilteredGeSignups(payload) {
+    var list = (payload && Array.isArray(payload.signups)) ? payload.signups : [];
+    if (state.geScope === "window") {
+      return list.filter(function (s) { return s && s.in_window !== false; });
+    }
+    return list;
+  }
+
+  function clearGeWaitlistDom() {
+    var totalEl = document.getElementById("ge-kpi-total");
+    var winEl = document.getElementById("ge-kpi-window");
+    var sumEl = document.getElementById("ge-waitlist-summary");
+    var countEl = document.getElementById("ge-subscribers-count");
+    var listEl = document.getElementById("ge-subscribers-list");
+    var copyBtn = document.getElementById("ge-copy-bcc-btn");
+    var csvBtn = document.getElementById("ge-export-csv-btn");
+    if (totalEl) totalEl.textContent = "0";
+    if (winEl) winEl.textContent = "0";
+    if (sumEl) sumEl.textContent = "";
+    if (countEl) countEl.textContent = "";
+    if (listEl) {
+      while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+    }
+    if (copyBtn) copyBtn.disabled = true;
+    if (csvBtn) csvBtn.disabled = true;
+  }
+
+  function setGeWaitlistLoading() {
+    var listEl = document.getElementById("ge-subscribers-list");
+    if (!listEl) return;
+    while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+    var p = document.createElement("p");
+    p.className = "empty-hint";
+    p.textContent = "Loading waitlist…";
+    listEl.appendChild(p);
+  }
+
+  function renderGeWaitlist(payload) {
+    state.lastGeWaitlist = payload;
+    syncGeScopeButtons();
+
+    var winInfo = computeRangeWindow(state.range);
+    var total = Math.max(0, Number((payload && payload.total) || 0));
+    var winCount = Math.max(0, Number((payload && payload.window_count) || 0));
+    var isWindowScope = state.geScope === "window";
+
+    var totalLabelEl = document.getElementById("ge-kpi-total-label");
+    var totalEl = document.getElementById("ge-kpi-total");
+    var winLabelEl = document.getElementById("ge-kpi-window-label");
+    var winEl = document.getElementById("ge-kpi-window");
+    var sumEl = document.getElementById("ge-waitlist-summary");
+    var subHeadingEl = document.getElementById("ge-subscribers-heading");
+    var subCountEl = document.getElementById("ge-subscribers-count");
+    var subListEl = document.getElementById("ge-subscribers-list");
+    var copyBtn = document.getElementById("ge-copy-bcc-btn");
+    var csvBtn = document.getElementById("ge-export-csv-btn");
+
+    if (totalLabelEl) {
+      totalLabelEl.textContent = state.audience === "owner" ? "Owner tests" : "Total signups";
+    }
+    if (totalEl) totalEl.textContent = total.toLocaleString();
+    if (winLabelEl) winLabelEl.textContent = winInfo.label;
+    if (winEl) winEl.textContent = winCount.toLocaleString();
+    if (sumEl) {
+      sumEl.textContent =
+        total.toLocaleString() +
+        (total === 1 ? " signup" : " signups") +
+        " · +" +
+        winCount.toLocaleString() +
+        " in " +
+        winInfo.label.toLowerCase();
+    }
+
+    var activeSignups = getFilteredGeSignups(payload);
+    var isAuthed = Boolean(payload && payload.authenticated && session);
+
+    if (subHeadingEl) {
+      subHeadingEl.textContent = isWindowScope
+        ? ("Subscribers (" + winInfo.label.toLowerCase() + ")")
+        : "Subscribers (all time)";
+    }
+    if (subCountEl) {
+      subCountEl.textContent = isAuthed
+        ? (activeSignups.length.toLocaleString() + (activeSignups.length === 1 ? " email" : " emails"))
+        : "Owner sign-in required";
+    }
+
+    if (copyBtn) copyBtn.disabled = !isAuthed || activeSignups.length === 0;
+    if (csvBtn) csvBtn.disabled = !isAuthed || activeSignups.length === 0;
+
+    if (!subListEl) return;
+    while (subListEl.firstChild) subListEl.removeChild(subListEl.firstChild);
+
+    if (!isAuthed) {
+      var lockHint = document.createElement("p");
+      lockHint.className = "empty-hint";
+      lockHint.textContent = "Sign in as Owner to view subscriber emails and export the waitlist.";
+      subListEl.appendChild(lockHint);
+      return;
+    }
+
+    if (activeSignups.length === 0) {
+      var emptyP = document.createElement("p");
+      emptyP.className = "empty-hint";
+      emptyP.textContent = state.audience === "owner"
+        ? "No owner test signups in this view."
+        : (isWindowScope
+            ? "No visitor Max for Live signups in " + winInfo.label.toLowerCase() + "."
+            : "No visitor Max for Live signups yet.");
+      subListEl.appendChild(emptyP);
+      return;
+    }
+
+    activeSignups.forEach(function (item) {
+      var row = document.createElement("div");
+      row.className = "sangha-subscriber-row";
+
+      var left = document.createElement("div");
+      left.className = "sangha-sub-left";
+
+      var iconWrap = document.createElement("span");
+      iconWrap.className = "sangha-sub-icon";
+      var iconSpan = document.createElement("span");
+      iconSpan.className = "material-symbols-outlined";
+      iconSpan.setAttribute("aria-hidden", "true");
+      iconSpan.textContent = "mail";
+      iconWrap.appendChild(iconSpan);
+
+      var meta = document.createElement("div");
+      meta.className = "sangha-sub-meta";
+
+      var emailStr = String((item && item.email) || "").trim();
+      var emailLink = document.createElement("a");
+      emailLink.className = "sangha-sub-email";
+      emailLink.href =
+        "mailto:" +
+        encodeURIComponent(emailStr) +
+        "?subject=" +
+        encodeURIComponent("Groove Explorer — Max for Live Plugin");
+      emailLink.textContent = emailStr;
+
+      var detail = document.createElement("div");
+      detail.className = "sangha-sub-detail";
+      var detailParts = [];
+      if (item && item.country) detailParts.push(String(item.country));
+      if (item && item.created_at) detailParts.push(formatHotlistEventTime(item.created_at));
+      detail.textContent = detailParts.join(" · ") || "Groove Explorer";
+
+      meta.appendChild(emailLink);
+      meta.appendChild(detail);
+      left.appendChild(iconWrap);
+      left.appendChild(meta);
+      row.appendChild(left);
+      subListEl.appendChild(row);
+    });
+  }
+
+  function fetchGeWaitlistDataset(reqAudience, reqRange, forceRefresh) {
+    if (!session) return Promise.resolve(null);
+    var cacheKey = reqAudience + ":" + reqRange;
+    if (!forceRefresh && viewCache.geWaitlist[cacheKey]) {
+      return Promise.resolve(viewCache.geWaitlist[cacheKey].data);
+    }
+    if (!forceRefresh && inFlightFetches.geWaitlist[cacheKey]) {
+      return inFlightFetches.geWaitlist[cacheKey];
+    }
+    var reqEpoch = cacheEpoch;
+    var apiBase = getMusicMapApiBase();
+    var p = (async function () {
+      try {
+        var bearer = await deriveOwnerWaitlistBearer();
+        var headers = {};
+        if (bearer) headers.Authorization = "Bearer " + bearer;
+        var freshParam = forceRefresh ? "&fresh=1" : "";
+        var resp = await fetch(
+          apiBase +
+            "/api/groove-explorer-waitlist?range=" +
+            encodeURIComponent(reqRange) +
+            "&audience=" +
+            encodeURIComponent(reqAudience) +
+            freshParam,
+          {
+            method: "GET",
+            mode: "cors",
+            credentials: "omit",
+            cache: forceRefresh ? "no-store" : "default",
+            headers: headers
+          }
+        );
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        var json = await resp.json();
+        if (json && json.ok) {
+          if (reqEpoch === cacheEpoch) {
+            viewCache.geWaitlist[cacheKey] = { data: json, fetchedAt: new Date() };
+          }
+          return json;
+        }
+        throw new Error("Invalid Groove Explorer waitlist payload");
+      } catch (_) {
+        try {
+          var snap = await fetchDecryptedSnapshot(Boolean(forceRefresh));
+          var snapWl = reqAudience === "owner" ? (snap && snap.grooveExplorerWaitlistOwner) : (snap && snap.grooveExplorerWaitlist);
+          if (snapWl && typeof snapWl === "object") {
+            var snapAuth = Boolean(snapWl.authenticated && session);
+            var sinceMs = Date.now() - (reqRange === "today" ? 86400000 : reqRange === "30d" ? 30 * 86400000 : reqRange === "90d" ? 90 * 86400000 : 7 * 86400000);
+            var sinceIso = new Date(sinceMs).toISOString().replace(/\.\d{3}Z$/, "Z");
+            var rawSignups = snapAuth && Array.isArray(snapWl.signups) ? snapWl.signups : [];
+            var mappedSignups = rawSignups.map(function (s) {
+              return Object.assign({}, s, {
+                in_window: String((s && s.created_at) || "") >= sinceIso
+              });
+            });
+            var winCnt = snapAuth
+              ? mappedSignups.filter(function (s) { return s.in_window; }).length
+              : Number(
+                  (snapWl.by_range && snapWl.by_range[reqRange] && snapWl.by_range[reqRange].window_count != null)
+                    ? snapWl.by_range[reqRange].window_count
+                    : (snapWl.window_count != null ? snapWl.window_count : (snapWl.total || 0))
+                );
+            var snapBuilt = {
+              ok: true,
+              authenticated: snapAuth,
+              audience: reqAudience,
+              range: reqRange,
+              total: Number(snapWl.total != null ? snapWl.total : mappedSignups.length),
+              window_count: winCnt,
+              signups: mappedSignups
+            };
+            if (reqEpoch === cacheEpoch) {
+              viewCache.geWaitlist[cacheKey] = { data: snapBuilt, fetchedAt: new Date() };
+            }
+            return snapBuilt;
+          }
+        } catch (_snapErr) {}
+        var emptyWl = {
+          ok: true,
+          authenticated: false,
+          audience: reqAudience,
+          range: reqRange,
+          total: 0,
+          window_count: 0,
+          signups: []
+        };
+        if (reqEpoch === cacheEpoch) {
+          viewCache.geWaitlist[cacheKey] = { data: emptyWl, fetchedAt: new Date() };
+        }
+        return emptyWl;
+      }
+    })();
+
+    if (!forceRefresh) {
+      inFlightFetches.geWaitlist[cacheKey] = p;
+    }
+    p.finally(function () {
+      if (inFlightFetches.geWaitlist[cacheKey] === p) {
+        delete inFlightFetches.geWaitlist[cacheKey];
+      }
+    });
+    return p;
+  }
+
+  function loadGeWaitlist(expectedSeq, forceRefresh) {
+    if (!syncSanghaWaitlistVisibility()) return Promise.resolve();
+    if (!session) {
+      clearGeWaitlistDom();
+      return Promise.resolve();
+    }
+    var reqAudience = state.audience;
+    var reqRange = state.range;
+    var cacheKey = reqAudience + ":" + reqRange;
+    if (!forceRefresh && viewCache.geWaitlist[cacheKey]) {
+      renderGeWaitlist(viewCache.geWaitlist[cacheKey].data);
+      return Promise.resolve();
+    }
+    setGeWaitlistLoading();
+    return fetchGeWaitlistDataset(reqAudience, reqRange, forceRefresh).then(function (data) {
+      if (!data || expectedSeq !== state.loadSeq || reqAudience !== state.audience || reqRange !== state.range) {
+        return;
+      }
+      renderGeWaitlist(data);
+    });
+  }
+
+  async function copyGeBccEmails() {
+    if (!session || !state.lastGeWaitlist || !state.lastGeWaitlist.authenticated) return;
+    var rows = getFilteredGeSignups(state.lastGeWaitlist);
+    var seen = Object.create(null);
+    var emails = [];
+    rows.forEach(function (r) {
+      var e = String((r && r.email) || "").trim();
+      if (!e) return;
+      var k = e.toLowerCase();
+      if (seen[k]) return;
+      seen[k] = true;
+      emails.push(e);
+    });
+    if (emails.length === 0) return;
+
+    var text = emails.join(", ");
+    var copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch (_) {}
+    if (!copied) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (_) {}
+    }
+
+    var btn = document.getElementById("ge-copy-bcc-btn");
+    var icon = document.getElementById("ge-copy-bcc-icon");
+    var lbl = document.getElementById("ge-copy-bcc-label");
+    if (copied && btn && icon && lbl) {
+      icon.textContent = "check";
+      lbl.textContent = "Copied " + emails.length + (emails.length === 1 ? " email" : " emails");
+      clearTimeout(btn._resetTimer);
+      btn._resetTimer = setTimeout(function () {
+        icon.textContent = "content_copy";
+        lbl.textContent = "Copy BCC emails";
+      }, 2200);
+    }
+  }
+
+  function exportGeCsv() {
+    if (!session || !state.lastGeWaitlist || !state.lastGeWaitlist.authenticated) return;
+    var rows = getFilteredGeSignups(state.lastGeWaitlist);
+    if (rows.length === 0) return;
+
+    var lines = ["email,country,created_at,audience"];
+    rows.forEach(function (r) {
+      lines.push(
+        [
+          escapeCsvCell(r.email || ""),
+          escapeCsvCell(r.country || ""),
+          escapeCsvCell(r.created_at || ""),
+          escapeCsvCell(r.is_owner ? "owner" : "visitor")
+        ].join(",")
+      );
+    });
+
+    var csvText = lines.join("\r\n") + "\r\n";
+    var blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "groove-explorer-max-for-live-waitlist-" + formatLocalYmd(new Date()) + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
+  // --------------------------------------------------------------------------
   // Zone C Page Detail Drawer & Account Popover (3-Way Dismissal)
   // --------------------------------------------------------------------------
   function openPageDrawer(page, data) {
@@ -5044,8 +5440,9 @@
       var ownerHot = viewCache.hotlist["owner:" + range];
       var ownerPop = viewCache.popular["owner:" + popRange];
       var ownerWl = viewCache.waitlist["owner:" + range];
+      var ownerGeWl = viewCache.geWaitlist["owner:" + range];
       var ownerDwell = viewCache.dwell["owner:" + dwellRange];
-      if (!ownerHot || !ownerPop || !ownerWl || !ownerDwell || !catalogGeometryCache) {
+      if (!ownerHot || !ownerPop || !ownerWl || !ownerGeWl || !ownerDwell || !catalogGeometryCache) {
         return false;
       }
       state.loading = false;
@@ -5058,6 +5455,7 @@
       state.lastPopular = ownerPop.data;
       paintPopularityCanvas();
       renderSanghaWaitlist(ownerWl.data);
+      renderGeWaitlist(ownerGeWl.data);
 
       var syncLabelOwner = document.getElementById("sync-status-label");
       if (syncLabelOwner) {
@@ -5075,6 +5473,7 @@
     var visHot = needMusicMap ? viewCache.hotlist["visitors:" + range] : null;
     var visPop = needMusicMap ? viewCache.popular["visitors:" + popRange] : null;
     var visWl = needSangha ? viewCache.waitlist["visitors:" + range] : null;
+    var visGeWl = needSangha ? viewCache.geWaitlist["visitors:" + range] : null;
     var visDwell = viewCache.dwell["visitors:" + dwellRange];
 
     if (!visDwell) {
@@ -5083,7 +5482,7 @@
     if (needMusicMap && (!visHot || !visPop || !catalogGeometryCache)) {
       return false;
     }
-    if (needSangha && !visWl) {
+    if (needSangha && (!visWl || !visGeWl)) {
       return false;
     }
 
@@ -5101,6 +5500,7 @@
     }
     if (needSangha) {
       renderSanghaWaitlist(visWl.data);
+      renderGeWaitlist(visGeWl.data);
     }
     return true;
   }
@@ -5127,6 +5527,7 @@
       dataRanges.forEach(function (r) {
         fetchHotlistDataset(aud, r, false).catch(function () {});
         fetchWaitlistDataset(aud, r, false).catch(function () {});
+        fetchGeWaitlistDataset(aud, r, false).catch(function () {});
       });
     });
 
@@ -5176,7 +5577,8 @@
         await Promise.all([
           loadDwellBuckets(seq, Boolean(forceRefresh)),
           loadMusicMapHotlist(seq, Boolean(forceRefresh)),
-          loadSanghaWaitlist(seq, Boolean(forceRefresh))
+          loadSanghaWaitlist(seq, Boolean(forceRefresh)),
+          loadGeWaitlist(seq, Boolean(forceRefresh))
         ]);
         if (seq === state.loadSeq && session) {
           var syncLabelOwner = document.getElementById("sync-status-label");
@@ -5208,7 +5610,8 @@
     var dwellPromise = loadDwellBuckets(seq, Boolean(forceRefresh));
     var mmPromise = loadMusicMapHotlist(seq, Boolean(forceRefresh));
     var wlPromise = loadSanghaWaitlist(seq, Boolean(forceRefresh));
-    Promise.allSettled([dwellPromise, mmPromise, wlPromise]).then(function () {
+    var geWlPromise = loadGeWaitlist(seq, Boolean(forceRefresh));
+    Promise.allSettled([dwellPromise, mmPromise, wlPromise, geWlPromise]).then(function () {
       if (seq === state.loadSeq && session) {
         scheduleWarmPrefetch();
       }
@@ -5230,7 +5633,7 @@
           renderDashboard(gcMerged, { breakdownsPending: false, rangeKey: reqRange, siteKey: reqSite });
         }
       }
-      await Promise.allSettled([dwellPromise, mmPromise, wlPromise]);
+      await Promise.allSettled([dwellPromise, mmPromise, wlPromise, geWlPromise]);
       if (seq === state.loadSeq && session) {
         scheduleWarmPrefetch();
       }
@@ -5280,7 +5683,11 @@
           }
           if (migWl) {
             viewCache.waitlist = Object.create(null);
-            loadSanghaWaitlist(state.loadSeq, true).then(function () {
+            viewCache.geWaitlist = Object.create(null);
+            Promise.all([
+              loadSanghaWaitlist(state.loadSeq, true),
+              loadGeWaitlist(state.loadSeq, true)
+            ]).then(function () {
               scheduleWarmPrefetch();
             });
           }
@@ -5320,6 +5727,7 @@
     state.lastHotlist = null;
     state.lastPopular = null;
     state.lastSanghaWaitlist = null;
+    state.lastGeWaitlist = null;
     state.lastDwell = null;
     state.popmapHoverId = null;
     state.popmapPinnedId = null;
@@ -5330,6 +5738,7 @@
     syncPopmapZoomControlsUI();
     state.loadSeq++;
     clearSanghaWaitlistDom();
+    clearGeWaitlistDom();
     clearDwellDom();
     try {
       localStorage.removeItem(SESSION_STORAGE_KEY);
@@ -5534,12 +5943,14 @@
           viewCache.hotlist = Object.create(null);
           viewCache.popular = Object.create(null);
           viewCache.waitlist = Object.create(null);
+          viewCache.geWaitlist = Object.create(null);
           viewCache.dwell = Object.create(null);
           var seq = ++state.loadSeq;
           Promise.all([
             loadDwellBuckets(seq, true),
             loadMusicMapHotlist(seq, true),
-            loadSanghaWaitlist(seq, true)
+            loadSanghaWaitlist(seq, true),
+            loadGeWaitlist(seq, true)
           ]).then(function () {
             if (seq === state.loadSeq) scheduleWarmPrefetch();
           });
@@ -6068,6 +6479,33 @@
     if (exportCsvBtn) {
       exportCsvBtn.addEventListener("click", function () {
         exportSanghaCsv();
+      });
+    }
+
+    // Groove Explorer Max for Live Waitlist scope tabs + Copy BCC emails + Export CSV
+    document.querySelectorAll("[data-ge-scope]").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        var sc = tab.getAttribute("data-ge-scope");
+        if (!sc || sc === state.geScope) return;
+        state.geScope = sc;
+        syncGeScopeButtons();
+        if (state.lastGeWaitlist) {
+          renderGeWaitlist(state.lastGeWaitlist);
+        }
+      });
+    });
+
+    var geCopyBccBtn = document.getElementById("ge-copy-bcc-btn");
+    if (geCopyBccBtn) {
+      geCopyBccBtn.addEventListener("click", function () {
+        copyGeBccEmails();
+      });
+    }
+
+    var geExportCsvBtn = document.getElementById("ge-export-csv-btn");
+    if (geExportCsvBtn) {
+      geExportCsvBtn.addEventListener("click", function () {
+        exportGeCsv();
       });
     }
 

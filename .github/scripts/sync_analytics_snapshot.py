@@ -288,6 +288,8 @@ def main() -> int:
     music_map_popular: dict[str, dict] = {}
     sangha_waitlist = None
     sangha_waitlist_owner = None
+    ge_waitlist = None
+    ge_waitlist_owner = None
     page_dwell: dict[str, dict] = {}
     page_dwell_owner: dict[str, dict] = {}
     if music_map_api:
@@ -357,6 +359,73 @@ def main() -> int:
                         sangha_waitlist = normalized_wl
             except Exception as exc:
                 print(f"Warning: Sangha waitlist snapshot ({aud_key}) skipped: {exc}", file=sys.stderr)
+
+            try:
+                ge_headers = {
+                    "Accept": "application/json",
+                    "User-Agent": "billtribble-stats-snapshot/1.0",
+                }
+                if owner_wl_bearer:
+                    ge_headers["Authorization"] = f"Bearer {owner_wl_bearer}"
+                ge_req = urllib.request.Request(
+                    f"{music_map_api}/api/groove-explorer-waitlist?range=all&audience={aud_key}",
+                    method="GET",
+                    headers=ge_headers,
+                )
+                with urllib.request.urlopen(ge_req, timeout=15) as ge_resp:
+                    ge_parsed = json.loads(ge_resp.read().decode("utf-8"))
+                if isinstance(ge_parsed, dict) and ge_parsed.get("ok"):
+                    is_auth = bool(ge_parsed.get("authenticated"))
+                    by_range: dict[str, dict] = {}
+                    if not is_auth:
+                        for wl_range in ("today", "7d", "30d", "90d"):
+                            try:
+                                r_req = urllib.request.Request(
+                                    f"{music_map_api}/api/groove-explorer-waitlist?range={wl_range}&audience={aud_key}",
+                                    method="GET",
+                                    headers={
+                                        "Accept": "application/json",
+                                        "User-Agent": "billtribble-stats-snapshot/1.0",
+                                    },
+                                )
+                                with urllib.request.urlopen(r_req, timeout=10) as r_resp:
+                                    r_parsed = json.loads(r_resp.read().decode("utf-8"))
+                                if isinstance(r_parsed, dict) and r_parsed.get("ok"):
+                                    by_range[wl_range] = {
+                                        "window_count": int(r_parsed.get("window_count") or 0),
+                                    }
+                            except Exception:
+                                pass
+                    raw_ge_signups = ge_parsed.get("signups") if is_auth and isinstance(ge_parsed.get("signups"), list) else []
+                    norm_ge_signups = [
+                        {
+                            "id": int(s.get("id") or 0),
+                            "email": str(s.get("email") or ""),
+                            "source": str(s.get("source") or "groove-explorer"),
+                            "country": str(s.get("country") or ""),
+                            "is_owner": int(s.get("is_owner") or 0),
+                            "created_at": str(s.get("created_at") or ""),
+                            "updated_at": str(s.get("updated_at") or ""),
+                        }
+                        for s in raw_ge_signups
+                        if isinstance(s, dict) and s.get("email")
+                    ]
+                    normalized_ge = {
+                        "ok": True,
+                        "authenticated": is_auth,
+                        "audience": aud_key,
+                        "range": "all",
+                        "total": int(ge_parsed.get("total") or 0),
+                        "window_count": int(ge_parsed.get("window_count") or 0),
+                        "signups": norm_ge_signups,
+                        "by_range": by_range,
+                    }
+                    if aud_key == "owner":
+                        ge_waitlist_owner = normalized_ge
+                    else:
+                        ge_waitlist = normalized_ge
+            except Exception as exc:
+                print(f"Warning: Groove Explorer waitlist snapshot ({aud_key}) skipped: {exc}", file=sys.stderr)
         try:
             mm_req = urllib.request.Request(
                 f"{music_map_api}/api/hotlist?range=all",
@@ -428,6 +497,8 @@ def main() -> int:
         "musicMapPopular": music_map_popular or None,
         "sanghaWaitlist": sangha_waitlist,
         "sanghaWaitlistOwner": sangha_waitlist_owner,
+        "grooveExplorerWaitlist": ge_waitlist,
+        "grooveExplorerWaitlistOwner": ge_waitlist_owner,
         "pageDwell": page_dwell or None,
         "pageDwellOwner": page_dwell_owner or None,
     }

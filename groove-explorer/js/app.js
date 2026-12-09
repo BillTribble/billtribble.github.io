@@ -282,7 +282,7 @@
     fold.addEventListener('click', () => { const s = state.rows[r.id]; s['open' + L] = !s['open' + L]; paintLane(r, lane); save(); });
     head.appendChild(fold);
 
-    const dl = iconBtn('download', 'Export this part as MIDI (notes match the Ableton project\'s Drum Rack)', 'lane-download');
+    const dl = iconBtn('download', 'Export this part as MIDI', 'lane-download');
     dl.addEventListener('click', () => {
       try { RX.exportMidi(exportRows(), r.id, lane, bpmOf(r)); } catch (e) { toast('MIDI export failed: ' + e.message); }
     });
@@ -457,16 +457,19 @@
     });
     RX.nodeMap.step(id, abs, beats);
   }
+  const mobileMq = window.matchMedia('(max-width: 840px)');
   function paintTempo() {
-    const cur = RX.audio.playing(), native = state.tempoMode === 'native';
-    // The Native toggle sits beside the readout and already says "Native"; with nothing playing there is no tempo yet.
-    // Native mode with nothing playing has no tempo yet, so the readout is not shown at all.
-    const empty = native && !cur;
-    $('bpm-value').textContent = empty ? '' : native ? byId[cur].bpm : state.bpm;
+    const cur = RX.audio.playing(), native = state.tempoMode === 'native', isMobile = mobileMq.matches;
+    // On desktop, Native mode with nothing playing has no tempo yet, so hide the readout in the top bar.
+    // On mobile, tempo lives inside Settings, so keep the BPM counter visible there for quick adjustment.
+    const empty = !isMobile && native && !cur;
+    const shownBpm = native && cur ? byId[cur].bpm : state.bpm;
+    $('bpm-value').textContent = empty ? '' : shownBpm;
     $('tempo-btn').hidden = empty;
+    $('tempo-btn').classList.toggle('is-native-idle', isMobile && native && !cur);
     if (empty && !$('tempo-pop').hidden) { $('tempo-pop').hidden = true; $('tempo-btn').setAttribute('aria-expanded', 'false'); $('tempo-btn').classList.remove('active'); }
     $('bpm-unit').hidden = false;
-    $('bpm-slider').value = native && cur ? byId[cur].bpm : state.bpm;
+    $('bpm-slider').value = shownBpm;
     const t = $('tempo-mode');
     t.querySelector('.tl-short').textContent = native ? 'Native' : 'Set bpm';
     t.querySelector('.tl-long').textContent = native ? 'Native tempo' : 'Set tempo'; // wide screens spell it out
@@ -644,6 +647,8 @@
     searchText = text.trim();
     const words = fold(searchText).split(/\s+/).filter(Boolean);
     searchSet = words.length ? new Set(RX.RHYTHMS.filter((r) => { const h = haystack(r); return words.every((w) => h.includes(w)); }).map((r) => r.id)) : null;
+    const toggleBtn = $('settings-toggle');
+    if (toggleBtn) toggleBtn.classList.toggle('has-search', Boolean(searchText));
     RX.nodeMap.setFilter(searchSet);
     if (state.view !== 'map') applyView();
   }
@@ -792,9 +797,32 @@
     const bar = document.querySelector('.app-bar');
     const barH = () => document.documentElement.style.setProperty('--bar-h', bar.getBoundingClientRect().height + 'px');
     if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(barH)).observe(bar); barH();
-    // Search: an icon that opens a field (the whole bar on phones); the X clears it and puts the icon back.
-    const searchRow = document.querySelector('.app-bar-row'), searchIn = $('search-input');
+    // Responsive layout: on mobile (<= 840px), move Search, Set BPM, and BPM counter + slider inside Settings.
+    const searchRow = document.querySelector('.app-bar-row'), searchEl = $('search'), searchIn = $('search-input');
+    const tempoModeEl = $('tempo-mode'), tempoBtn = $('tempo-btn'), tempoPop = $('tempo-pop');
+    const settings = $('settings'), toggle = $('settings-toggle');
+    const mobileSearchHost = $('settings-mobile-search'), mobileTempoRow = $('settings-tempo-row'), mobileTempoHost = $('settings-mobile-tempo');
+    const syncMobileControls = () => {
+      if (mobileMq.matches) {
+        if (mobileSearchHost && searchEl.parentElement !== mobileSearchHost) mobileSearchHost.appendChild(searchEl);
+        if (mobileTempoRow && tempoModeEl.parentElement !== mobileTempoRow) mobileTempoRow.appendChild(tempoModeEl);
+        if (mobileTempoRow && tempoBtn.parentElement !== mobileTempoRow) mobileTempoRow.appendChild(tempoBtn);
+        if (mobileTempoHost && tempoPop.parentElement !== mobileTempoHost) mobileTempoHost.appendChild(tempoPop);
+      } else {
+        if (searchEl.parentElement !== searchRow) searchRow.insertBefore(searchEl, toggle);
+        if (tempoModeEl.parentElement !== searchRow) searchRow.insertBefore(tempoModeEl, toggle);
+        if (tempoBtn.parentElement !== searchRow) searchRow.insertBefore(tempoBtn, toggle);
+        if (tempoPop.parentElement !== bar) bar.insertBefore(tempoPop, settings);
+      }
+      paintTempo();
+      requestAnimationFrame(() => { barH(); fitHint(); });
+    };
     const openSearch = (open) => {
+      if (mobileMq.matches) {
+        if (!open) { searchIn.value = ''; setSearch(''); searchIn.focus(); }
+        else searchIn.focus();
+        return;
+      }
       searchRow.classList.toggle('searching', open);
       $('search-toggle').setAttribute('aria-expanded', String(open));
       if (open) searchIn.focus(); else { searchIn.value = ''; setSearch(''); searchIn.blur(); }
@@ -831,17 +859,17 @@
       RX.RHYTHMS.forEach((r) => paintRow(r));
       if (!RX.audio.playing() && state.topVoice !== 'typical') RX.audio.hit(state.topVoice);
     });
-    paintTempo();
+    syncMobileControls();
+    mobileMq.addEventListener('change', syncMobileControls);
 
-    const settings = $('settings'), toggle = $('settings-toggle');
     toggle.addEventListener('click', () => {
       settings.hidden = !settings.hidden;
       toggle.setAttribute('aria-expanded', String(!settings.hidden));
       toggle.classList.toggle('active', !settings.hidden);
+      if (!settings.hidden) requestAnimationFrame(fitHint);
     });
 
-    // Top-bar tempo: tap the readout to open the fader.
-    const tempoBtn = $('tempo-btn'), tempoPop = $('tempo-pop');
+    // Top-bar (or mobile Settings) tempo: tap the readout to open the fader.
     const setTempoPop = (open) => {
       tempoPop.hidden = !open;
       tempoBtn.setAttribute('aria-expanded', String(open));
@@ -849,10 +877,11 @@
     };
     tempoBtn.addEventListener('click', () => setTempoPop(tempoPop.hidden));
     document.addEventListener('click', (e) => {
-      if (!tempoPop.hidden && !tempoPop.contains(e.target) && !tempoBtn.contains(e.target)) setTempoPop(false);
+      if (!mobileMq.matches && !tempoPop.hidden && !tempoPop.contains(e.target) && !tempoBtn.contains(e.target)) setTempoPop(false);
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !tempoPop.hidden) { setTempoPop(false); e.stopImmediatePropagation(); }
+      const dlg = $('waitlist-dialog');
+      if (e.key === 'Escape' && (!dlg || dlg.hidden) && !tempoPop.hidden) { setTempoPop(false); e.stopImmediatePropagation(); }
     }, true);
     $('bpm-slider').addEventListener('input', (e) => setBpm(+e.target.value));
     $('bpm-down').addEventListener('click', () => setBpm(state.bpm - 1));
@@ -878,13 +907,186 @@
     // Groove, accent and top filter are dials (js/dial.js) driving the same range inputs.
     ['timing-slider', 'accent-slider', 'cutoff-slider'].forEach((id) => RX.dial($(id)));
 
-    $('export-als').addEventListener('click', () => {
-      if (!('CompressionStream' in window)) { toast('Ableton set export needs a newer browser'); return; }
-      toast('Building the Ableton project…');
-      RX.exportAls(exportRows(), state.bpm)
-        .then((r) => toast('Downloaded: ' + r.pads + ' sounds in a Drum Rack, ' + r.samples + ' sample files'))
-        .catch((e) => toast('Export failed: ' + e.message));
-    });
+    // ── Get Ableton Plugin (Max for Live waitlist dialog) ──
+    const DEFAULT_EVENTS_API = 'https://music-map-events.billtribble.workers.dev';
+    const VISITOR_SEED_KEY = 'btmm.visitor_seed';
+    const IGNORE_ANALYTICS_KEY = 'bt_ignore_analytics';
+    const SKIPGC_KEY = 'skipgc';
+    const EMAIL_CHECK_RE = /^[^\s@<>,"';:\\]+@[^\s@<>,"';:\\]+\.[a-zA-Z]{2,}$/;
+    const getEventsApiBase = () => {
+      if (typeof window.BTMM_EVENTS_API_URL === 'string' && window.BTMM_EVENTS_API_URL.trim()) {
+        return window.BTMM_EVENTS_API_URL.trim().replace(/\/+$/, '');
+      }
+      try {
+        const qp = new URL(window.location.href).searchParams.get('events_api');
+        if (qp) {
+          const parsed = new URL(qp.trim());
+          const isLoopback =
+            (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+            (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
+          const isProdWorker = parsed.origin === DEFAULT_EVENTS_API;
+          if (isLoopback || isProdWorker) return parsed.origin;
+        }
+      } catch (_) {}
+      return DEFAULT_EVENTS_API;
+    };
+    const getOrCreateVisitorSeed = () => {
+      try {
+        const existing = localStorage.getItem(VISITOR_SEED_KEY);
+        if (existing && existing.length >= 16) return existing;
+        const arr = new Uint8Array(16);
+        if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(arr);
+        else for (let i = 0; i < 16; i++) arr[i] = Math.floor(Math.random() * 256);
+        const seed = Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('');
+        localStorage.setItem(VISITOR_SEED_KEY, seed);
+        return seed;
+      } catch (_) { return ''; }
+    };
+    const isOwnerDevice = () => {
+      try {
+        return localStorage.getItem(IGNORE_ANALYTICS_KEY) === '1' || localStorage.getItem(SKIPGC_KEY) === 't';
+      } catch (_) { return false; }
+    };
+    try {
+      const ownerQp = new URLSearchParams(window.location.search).get('owner');
+      if (ownerQp === '1' || ownerQp === '0') {
+        const nextOwner = ownerQp === '1';
+        try {
+          if (nextOwner) {
+            localStorage.setItem(IGNORE_ANALYTICS_KEY, '1');
+            localStorage.setItem(SKIPGC_KEY, 't');
+          } else {
+            localStorage.removeItem(IGNORE_ANALYTICS_KEY);
+            localStorage.removeItem(SKIPGC_KEY);
+          }
+        } catch (_) {}
+        const seed = getOrCreateVisitorSeed();
+        if (seed && seed.length >= 16) {
+          fetch(getEventsApiBase() + '/api/enroll-owner-session', {
+            method: 'POST', mode: 'cors', credentials: 'omit',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: seed, is_owner: nextOwner }),
+          }).catch(() => {});
+        }
+      }
+    } catch (_) {}
+
+    const waitlistBtn = $('plugin-waitlist-btn');
+    const waitlistDialog = $('waitlist-dialog');
+    const waitlistClose = $('waitlist-close');
+    const waitlistCancel = $('waitlist-cancel');
+    const waitlistDone = $('waitlist-done');
+    const waitlistForm = $('waitlist-form');
+    const waitlistEmail = $('waitlist-email');
+    const waitlistHp = $('waitlist-website');
+    const waitlistSubmit = $('waitlist-submit');
+    const waitlistFeedback = $('waitlist-feedback');
+    const waitlistStepForm = $('waitlist-step-form');
+    const waitlistStepSuccess = $('waitlist-step-success');
+    const waitlistConfirmedEmail = $('waitlist-confirmed-email');
+    const DEFAULT_WAITLIST_HINT = 'One email when the Max for Live version is ready. No spam.';
+    let waitlistSubmitting = false;
+
+    const setWaitlistError = (msg) => {
+      waitlistEmail.classList.add('is-invalid');
+      waitlistEmail.setAttribute('aria-invalid', 'true');
+      waitlistFeedback.textContent = msg;
+      waitlistFeedback.classList.add('is-error');
+    };
+    const clearWaitlistError = () => {
+      waitlistEmail.classList.remove('is-invalid');
+      waitlistEmail.removeAttribute('aria-invalid');
+      waitlistFeedback.textContent = DEFAULT_WAITLIST_HINT;
+      waitlistFeedback.classList.remove('is-error');
+    };
+    const openWaitlistDialog = () => {
+      if (!waitlistDialog) return;
+      if (!tempoPop.hidden) setTempoPop(false);
+      clearWaitlistError();
+      waitlistDialog.hidden = false;
+      if (!waitlistStepForm.hidden) {
+        requestAnimationFrame(() => waitlistEmail.focus());
+      } else {
+        requestAnimationFrame(() => waitlistDone.focus());
+      }
+    };
+    const closeWaitlistDialog = () => {
+      if (!waitlistDialog || waitlistDialog.hidden) return;
+      waitlistDialog.hidden = true;
+      if (waitlistBtn) waitlistBtn.focus();
+    };
+    if (waitlistBtn && waitlistDialog) {
+      waitlistBtn.addEventListener('click', openWaitlistDialog);
+      waitlistClose.addEventListener('click', closeWaitlistDialog);
+      waitlistCancel.addEventListener('click', closeWaitlistDialog);
+      waitlistDone.addEventListener('click', closeWaitlistDialog);
+      waitlistDialog.addEventListener('click', (e) => {
+        if (e.target === waitlistDialog) closeWaitlistDialog();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (waitlistDialog.hidden) return;
+        if (e.key === 'Escape') {
+          closeWaitlistDialog();
+          e.stopImmediatePropagation();
+          return;
+        }
+        if (e.key === 'Tab') {
+          const focusables = [...waitlistDialog.querySelectorAll('button:not([disabled]), input:not([disabled]):not([tabindex="-1"])')].filter((el) => el.offsetParent !== null);
+          if (!focusables.length) return;
+          const first = focusables[0], last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      }, true);
+      waitlistEmail.addEventListener('input', () => {
+        if (waitlistEmail.classList.contains('is-invalid')) clearWaitlistError();
+      });
+      waitlistForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (waitlistSubmitting) return;
+        const rawEmail = waitlistEmail.value.trim();
+        const domain = (rawEmail.split('@')[1] || '');
+        if (
+          !rawEmail || rawEmail.length > 254 || !EMAIL_CHECK_RE.test(rawEmail) ||
+          domain.includes('..') || domain.startsWith('.') || domain.endsWith('.')
+        ) {
+          setWaitlistError('Please enter a valid email address.');
+          waitlistEmail.focus();
+          return;
+        }
+        clearWaitlistError();
+        waitlistSubmitting = true;
+        waitlistSubmit.disabled = true;
+        waitlistSubmit.textContent = 'Saving…';
+        try {
+          const resp = await fetch(getEventsApiBase() + '/api/groove-explorer-interest', {
+            method: 'POST', mode: 'cors', credentials: 'omit',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: rawEmail,
+              website: waitlistHp ? waitlistHp.value : '',
+              source: 'groove-explorer',
+              session_id: getOrCreateVisitorSeed(),
+              is_owner: isOwnerDevice(),
+            }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) {
+            throw new Error(data.error || 'Could not save right now. Please try again in a moment.');
+          }
+          waitlistConfirmedEmail.textContent = rawEmail;
+          waitlistStepForm.hidden = true;
+          waitlistStepSuccess.hidden = false;
+          requestAnimationFrame(() => waitlistDone.focus());
+        } catch (err) {
+          setWaitlistError((err && err.message) || 'Could not save right now. Please try again in a moment.');
+        } finally {
+          waitlistSubmitting = false;
+          waitlistSubmit.disabled = false;
+          waitlistSubmit.textContent = 'Notify me';
+        }
+      });
+    }
 
     const paintTheme = (t) => { $('theme-icon').textContent = t === 'dark' ? 'light_mode' : 'dark_mode'; };
     paintTheme(window.RX_applyTheme());
@@ -901,6 +1103,7 @@
     // a field types, a button clicks, a map node plays itself — so no double toggle.
     document.addEventListener('keydown', (e) => {
       if (e.code !== 'Space' && e.key !== 'Spacebar') return;
+      if (waitlistDialog && !waitlistDialog.hidden) return;
       const t = e.target, tag = t && t.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || (t && t.isContentEditable)) return;
       if (t && t.closest && t.closest('.map-node')) return;
