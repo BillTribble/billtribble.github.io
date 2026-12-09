@@ -1211,6 +1211,17 @@
 
     .project-node.is-expanded {
       z-index: 50;
+      pointer-events: none;
+    }
+
+    .project-node.is-expanded .node-thumb,
+    .project-node.is-expanded .node-hover-panel {
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .constellation-stage.has-active-node {
+      cursor: pointer;
     }
 
     .project-node.is-expanded .node-thumb {
@@ -1360,7 +1371,7 @@
 
       <div id="links-container" class="nodes-layer">
         <!-- Music Exploration Constellation -->
-        <a href="#project-music-map" data-url="https://billtribble.github.io/music-map/" class="project-node" data-id="music-map" data-territory="music">
+        <a href="https://billtribble.github.io/music-map/" target="_blank" rel="noopener" data-url="https://billtribble.github.io/music-map/" class="project-node" data-id="music-map" data-territory="music">
           <div class="node-thumb">
             <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/music-map.webp?v=16" width="720" height="720" aria-label="Music Map preview">
               <source src="thumbs/music-map.webm?v=16" type="video/webm">
@@ -1379,7 +1390,7 @@
           </div>
         </a>
 
-        <a href="#project-groove-explorer" data-url="https://billtribble.github.io/groove-explorer/" class="project-node" data-id="groove-explorer" data-territory="music">
+        <a href="https://billtribble.github.io/groove-explorer/" target="_blank" rel="noopener" data-url="https://billtribble.github.io/groove-explorer/" class="project-node" data-id="groove-explorer" data-territory="music">
           <div class="node-thumb">
             <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/groove-explorer.webp?v=16" width="720" height="720" aria-label="Groove Explorer preview">
               <source src="thumbs/groove-explorer.webm?v=16" type="video/webm">
@@ -1398,12 +1409,12 @@
           </div>
         </a>
 
-        <a href="#project-enso-soundscapes" data-url="https://billtribble.github.io/Enso-Soundscapes/" class="project-node" data-id="enso-soundscapes" data-territory="music">
+        <a href="https://billtribble.github.io/Enso-Soundscapes/" target="_blank" rel="noopener" data-url="https://billtribble.github.io/Enso-Soundscapes/" class="project-node" data-id="enso-soundscapes" data-territory="music">
           <div class="node-thumb">
-            <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/enso-soundscapes.webp?v=16" width="720" height="720" aria-label="Enso Soundscapes preview">
-              <source src="thumbs/enso-soundscapes.webm?v=16" type="video/webm">
-              <source src="thumbs/enso-soundscapes.mp4?v=16" type="video/mp4">
-              <img class="node-media" src="thumbs/enso-soundscapes.gif?v=16" width="720" height="720" alt="Enso Soundscapes preview">
+            <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/enso-soundscapes.webp?v=20" width="720" height="720" aria-label="Enso Soundscapes preview">
+              <source src="thumbs/enso-soundscapes.webm?v=20" type="video/webm">
+              <source src="thumbs/enso-soundscapes.mp4?v=20" type="video/mp4">
+              <img class="node-media" src="thumbs/enso-soundscapes.gif?v=20" width="720" height="720" alt="Enso Soundscapes preview">
             </video>
           </div>
           <span class="node-rest-caption">
@@ -1418,7 +1429,7 @@
         </a>
 
         <!-- Music Creation Sub-Constellation (closely linked to Music) -->
-        <a href="#project-sangha-looper" data-url="https://billtribble.github.io/Sangha-Looper/" class="project-node" data-id="sangha-looper" data-territory="music-creation">
+        <a href="https://billtribble.github.io/Sangha-Looper/" target="_blank" rel="noopener" data-url="https://billtribble.github.io/Sangha-Looper/" class="project-node" data-id="sangha-looper" data-territory="music-creation">
           <div class="node-thumb">
             <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/sangha-looper.webp?v=16" width="720" height="720" aria-label="Sangha Looper preview">
               <source src="thumbs/sangha-looper.webm?v=16" type="video/webm">
@@ -1438,7 +1449,7 @@
         </a>
 
         <!-- Experiments Constellation -->
-        <a href="#project-lifesim" data-url="https://billtribble.github.io/LifeSim/" class="project-node" data-id="lifesim" data-territory="experiments">
+        <a href="https://billtribble.github.io/LifeSim/" target="_blank" rel="noopener" data-url="https://billtribble.github.io/LifeSim/" class="project-node" data-id="lifesim" data-territory="experiments">
           <div class="node-thumb">
             <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/lifesim.webp?v=17" width="720" height="720" aria-label="LifeSim preview">
               <source src="thumbs/lifesim.webm?v=17" type="video/webm">
@@ -1457,7 +1468,7 @@
           </div>
         </a>
 
-        <a href="#project-crystal-transformer" data-url="https://billtribble.github.io/crystal-transformer/" class="project-node" data-id="crystal-transformer" data-territory="experiments">
+        <a href="https://billtribble.github.io/crystal-transformer/" target="_blank" rel="noopener" data-url="https://billtribble.github.io/crystal-transformer/" class="project-node" data-id="crystal-transformer" data-territory="experiments">
           <div class="node-thumb">
             <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/crystal-transformer.webp?v=16" width="720" height="720" aria-label="Crystal Transformer preview">
               <source src="thumbs/crystal-transformer.webm?v=16" type="video/webm">
@@ -1476,7 +1487,7 @@
           </div>
         </a>
 
-        <a href="#project-hybridizer" data-url="https://billtribble.github.io/hybridizer/" class="project-node" data-id="hybridizer" data-territory="experiments">
+        <a href="https://billtribble.github.io/hybridizer/" target="_blank" rel="noopener" data-url="https://billtribble.github.io/hybridizer/" class="project-node" data-id="hybridizer" data-territory="experiments">
           <div class="node-thumb">
             <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/hybridizer.webp?v=16" width="720" height="720" aria-label="Hybridizer preview">
               <source src="thumbs/hybridizer.webm?v=16" type="video/webm">
@@ -1495,7 +1506,7 @@
           </div>
         </a>
 
-        <a href="#project-prismata-ui" data-url="https://billtribble.github.io/Prismata-UI/" class="project-node" data-id="prismata-ui" data-territory="experiments">
+        <a href="https://billtribble.github.io/Prismata-UI/" target="_blank" rel="noopener" data-url="https://billtribble.github.io/Prismata-UI/" class="project-node" data-id="prismata-ui" data-territory="experiments">
           <div class="node-thumb">
             <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/prismata-ui.webp?v=16" width="720" height="720" aria-label="Prismata UI preview">
               <source src="thumbs/prismata-ui.webm?v=16" type="video/webm">
@@ -1514,8 +1525,27 @@
           </div>
         </a>
 
+        <a href="https://billtribble.github.io/ai-impact/" target="_blank" rel="noopener" data-url="https://billtribble.github.io/ai-impact/" class="project-node" data-id="ai-impact" data-territory="experiments">
+          <div class="node-thumb">
+            <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/ai-impact.webp?v=20" width="720" height="720" aria-label="AI Impact preview">
+              <source src="thumbs/ai-impact.webm?v=20" type="video/webm">
+              <source src="thumbs/ai-impact.mp4?v=20" type="video/mp4">
+              <img class="node-media" src="thumbs/ai-impact.gif?v=20" width="720" height="720" alt="AI Impact preview">
+            </video>
+          </div>
+          <span class="node-rest-caption">
+            <span class="node-rest-title">AI Impact</span>
+            <span class="node-rest-sub">AI energy, carbon &amp; water in scale</span>
+          </span>
+          <div class="node-hover-panel">
+            <span class="node-zoom-title">AI Impact</span>
+            <span class="node-subtext">Interactive comparison of AI energy, carbon and water use against global industries and everyday life.</span>
+            <span class="node-open-pill" data-open-url="https://billtribble.github.io/ai-impact/"><span>Open project</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8" /></svg></span>
+          </div>
+        </a>
+
         <!-- Tools Territory -->
-        <a href="#project-film-lab" data-url="https://billtribble.github.io/film-lab/" class="project-node" data-id="film-lab" data-territory="tools">
+        <a href="https://billtribble.github.io/film-lab/" target="_blank" rel="noopener" data-url="https://billtribble.github.io/film-lab/" class="project-node" data-id="film-lab" data-territory="tools">
           <div class="node-thumb">
             <video class="node-media" autoplay loop muted playsinline preload="auto" poster="thumbs/film-lab.webp?v=16" width="720" height="720" aria-label="Film Lab preview">
               <source src="thumbs/film-lab.webm?v=16" type="video/webm">
@@ -1626,9 +1656,9 @@
 
       <article id="project-enso-soundscapes" class="project-showcase">
         <div class="showcase-media-wrap">
-          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/enso-soundscapes.webp?v=19" width="1152" height="720" aria-label="Enso Soundscapes in action">
-            <source src="demos/enso-soundscapes.webm?v=19" type="video/webm">
-            <source src="demos/enso-soundscapes.mp4?v=19" type="video/mp4">
+          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/enso-soundscapes.webp?v=20" width="1152" height="720" aria-label="Enso Soundscapes in action">
+            <source src="demos/enso-soundscapes.webm?v=20" type="video/webm">
+            <source src="demos/enso-soundscapes.mp4?v=20" type="video/mp4">
           </video>
         </div>
         <div class="showcase-meta">
@@ -1700,6 +1730,25 @@
         </div>
       </article>
 
+      <article id="project-ai-impact" class="project-showcase">
+        <div class="showcase-media-wrap">
+          <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/ai-impact.webp?v=20" width="1152" height="720" aria-label="AI Impact in action">
+            <source src="demos/ai-impact.webm?v=20" type="video/webm">
+            <source src="demos/ai-impact.mp4?v=20" type="video/mp4">
+          </video>
+        </div>
+        <div class="showcase-meta">
+          <div class="showcase-copy">
+            <h2 class="showcase-title">AI Impact</h2>
+            <p class="showcase-desc">Interactive comparison of AI energy, carbon and water use against global industries and everyday life.</p>
+          </div>
+          <a href="https://billtribble.github.io/ai-impact/" target="_blank" rel="noopener" class="showcase-btn">
+            <span>Open project</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8" /></svg>
+          </a>
+        </div>
+      </article>
+
       <article id="project-film-lab" class="project-showcase">
         <div class="showcase-media-wrap">
           <video class="showcase-video" loop muted playsinline preload="metadata" poster="demos/film-lab.webp?v=19" width="1152" height="720" aria-label="Film Lab in action">
@@ -1749,8 +1798,8 @@
         experiments: {
           colorVar: "var(--md-sys-color-cluster-exp)",
           gradId: "halo-experiments",
-          desktop: { hx: 0.818, hy: 0.00, cx: 0.818, cy: 0.63, rx: 0.19, ry: 0.43 },
-          mobile: { hx: 0.50, hy: 344, cx: 0.50, cy: 440, rx: 162, ry: 102 }
+          desktop: { hx: 0.818, hy: 0.00, cx: 0.818, cy: 0.62, rx: 0.195, ry: 0.44 },
+          mobile: { hx: 0.50, hy: 344, cx: 0.50, cy: 462, rx: 168, ry: 118 }
         },
         tools: {
           colorVar: "var(--md-sys-color-cluster-tools)",
@@ -1766,10 +1815,11 @@
         "enso-soundscapes":    { nx: 0.305, ny: 0.85,  mx: 0.82, my: 138 },
         "sangha-looper":       { nx: 0.445, ny: 0.49,  mx: 0.26, my: 268 },
         "film-lab":            { nx: 0.575, ny: 0.94,  mx: 0.74, my: 268 },
-        "lifesim":             { nx: 0.818, ny: 0.26,  mx: 0.50, my: 388 },
-        "crystal-transformer": { nx: 0.68,  ny: 0.63,  mx: 0.16, my: 442 },
-        "prismata-ui":         { nx: 0.955, ny: 0.63,  mx: 0.84, my: 442 },
-        "hybridizer":          { nx: 0.818, ny: 1.00,  mx: 0.50, my: 492 }
+        "lifesim":             { nx: 0.818, ny: 0.24,  mx: 0.50, my: 392 },
+        "crystal-transformer": { nx: 0.675, ny: 0.56,  mx: 0.16, my: 452 },
+        "prismata-ui":         { nx: 0.960, ny: 0.56,  mx: 0.84, my: 452 },
+        "hybridizer":          { nx: 0.735, ny: 0.96,  mx: 0.28, my: 534 },
+        "ai-impact":           { nx: 0.905, ny: 0.96,  mx: 0.72, my: 534 }
       };
 
       var DESKTOP_BRIDGES = [
@@ -1792,15 +1842,16 @@
         // Closely coupled Music <-> Music creation kinship chords
         { a: "music-map", b: "sangha-looper", kind: "intra", territory: "music-creation" },
         { a: "enso-soundscapes", b: "sangha-looper", kind: "intra", territory: "music-creation" },
-        // Experiments 4-node diamond intra-constellation
+        // Experiments 5-node pentagon intra-constellation
         { a: "lifesim", b: "crystal-transformer", kind: "intra", territory: "experiments" },
         { a: "lifesim", b: "prismata-ui", kind: "intra", territory: "experiments" },
         { a: "crystal-transformer", b: "prismata-ui", kind: "intra", territory: "experiments" },
         { a: "crystal-transformer", b: "hybridizer", kind: "intra", territory: "experiments" },
-        { a: "prismata-ui", b: "hybridizer", kind: "intra", territory: "experiments" }
+        { a: "prismata-ui", b: "ai-impact", kind: "intra", territory: "experiments" },
+        { a: "hybridizer", b: "ai-impact", kind: "intra", territory: "experiments" }
       ];
 
-      var MOBILE_STAGE_H = 572;
+      var MOBILE_STAGE_H = 616;
       var MIN_ZOOM = 0.55;
       var MAX_ZOOM = 3.2;
       var DRAG_THRESHOLD_PX = 5;
@@ -2889,15 +2940,6 @@
         });
 
         el.addEventListener("click", function (ev) {
-          var openPill = ev.target && ev.target.closest ? ev.target.closest("[data-open-url]") : null;
-          if (openPill) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            var url = openPill.getAttribute("data-open-url");
-            if (url) window.open(url, "_blank", "noopener");
-            return;
-          }
-
           if (isCoarseOrMobile() && !el.classList.contains("is-expanded")) {
             ev.preventDefault();
             nodeEls.forEach(function (other) {
@@ -2908,20 +2950,42 @@
             return;
           }
 
-          var targetSec = document.getElementById("project-" + id);
-          if (targetSec) {
-            ev.preventDefault();
-            collapseMobileExpanded();
-            targetSec.scrollIntoView({
-              behavior: prefersReducedMotion() ? "auto" : "smooth",
-              block: "start"
-            });
+          // Tapping/clicking anywhere on the visible card (image, text, or Open project button)
+          // opens the project directly — never scroll down to the video showcase stream.
+          if (el.classList.contains("is-expanded")) {
+            setTimeout(collapseMobileExpanded, 0);
           }
         });
       });
 
+      var outsideTouchStart = null;
+      document.addEventListener("touchstart", function (ev) {
+        if (!activeNodeId || !ev.touches || ev.touches.length !== 1) {
+          outsideTouchStart = null;
+          return;
+        }
+        if (ev.target && ev.target.closest && ev.target.closest(".project-node")) {
+          outsideTouchStart = null;
+          return;
+        }
+        outsideTouchStart = { x: ev.touches[0].clientX, y: ev.touches[0].clientY };
+      }, { passive: true });
+
+      document.addEventListener("touchend", function (ev) {
+        if (!outsideTouchStart) return;
+        var st = outsideTouchStart;
+        outsideTouchStart = null;
+        var t = ev.changedTouches && ev.changedTouches[0];
+        if (!t) return;
+        if (Math.hypot(t.clientX - st.x, t.clientY - st.y) < 10) {
+          if (!ev.target || !ev.target.closest || !ev.target.closest(".project-node")) {
+            collapseMobileExpanded();
+          }
+        }
+      }, { passive: true });
+
       document.addEventListener("click", function (ev) {
-        if (!ev.target.closest(".project-node")) {
+        if (!ev.target || !ev.target.closest || !ev.target.closest(".project-node")) {
           collapseMobileExpanded();
         }
       });
