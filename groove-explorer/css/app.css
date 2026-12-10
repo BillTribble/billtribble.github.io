@@ -124,7 +124,7 @@ h1, h2 { font-family: var(--md-ref-typeface-brand); margin: 0; font-weight: 500;
 @media (min-width: 841px) and (max-width: 1240px) { .app-bar .app-title { display: none; } } /* keeps the bar to one row */
 .search-empty { padding: 48px 16px; text-align: center; color: var(--md-sys-color-on-surface-variant); }
 @media (max-width: 840px) {
-  .app-bar-row #settings-toggle { margin-left: auto; }
+  .app-bar-row #plugin-waitlist-btn { margin-left: auto; }
   #settings-toggle.has-search { position: relative; }
   #settings-toggle.has-search::after {
     content: ''; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 9999px;

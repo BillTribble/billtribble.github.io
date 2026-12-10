@@ -800,7 +800,7 @@
     // Responsive layout: on mobile (<= 840px), move Search, Set BPM, and BPM counter + slider inside Settings.
     const searchRow = document.querySelector('.app-bar-row'), searchEl = $('search'), searchIn = $('search-input');
     const tempoModeEl = $('tempo-mode'), tempoBtn = $('tempo-btn'), tempoPop = $('tempo-pop');
-    const settings = $('settings'), toggle = $('settings-toggle');
+    const settings = $('settings'), toggle = $('settings-toggle'), rightAnchor = $('plugin-waitlist-btn') || toggle;
     const mobileSearchHost = $('settings-mobile-search'), mobileTempoRow = $('settings-tempo-row'), mobileTempoHost = $('settings-mobile-tempo');
     const syncMobileControls = () => {
       if (mobileMq.matches) {
@@ -809,9 +809,9 @@
         if (mobileTempoRow && tempoBtn.parentElement !== mobileTempoRow) mobileTempoRow.appendChild(tempoBtn);
         if (mobileTempoHost && tempoPop.parentElement !== mobileTempoHost) mobileTempoHost.appendChild(tempoPop);
       } else {
-        if (searchEl.parentElement !== searchRow) searchRow.insertBefore(searchEl, toggle);
-        if (tempoModeEl.parentElement !== searchRow) searchRow.insertBefore(tempoModeEl, toggle);
-        if (tempoBtn.parentElement !== searchRow) searchRow.insertBefore(tempoBtn, toggle);
+        if (searchEl.parentElement !== searchRow) searchRow.insertBefore(searchEl, rightAnchor);
+        if (tempoModeEl.parentElement !== searchRow) searchRow.insertBefore(tempoModeEl, rightAnchor);
+        if (tempoBtn.parentElement !== searchRow) searchRow.insertBefore(tempoBtn, rightAnchor);
         if (tempoPop.parentElement !== bar) bar.insertBefore(tempoPop, settings);
       }
       paintTempo();
