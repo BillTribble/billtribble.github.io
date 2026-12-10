@@ -183,6 +183,8 @@ h1, h2 { font-family: var(--md-ref-typeface-brand); margin: 0; font-weight: 500;
 }
 .btn-primary:hover { filter: brightness(0.94); }
 .btn-primary:disabled { opacity: 0.6; cursor: default; filter: none; }
+#plugin-waitlist-btn { padding: 0 20px 0 18px; }
+.ableton-logo { width: 30px; height: 14px; flex: none; display: block; }
 
 .btn-text {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -429,7 +431,7 @@ h1, h2 { font-family: var(--md-ref-typeface-brand); margin: 0; font-weight: 500;
   .app-bar-row { gap: 8px; flex-wrap: nowrap; }
   .app-title { display: none; }
   .settings-btn { padding: 0 12px; }
-  #plugin-waitlist-btn { padding: 0 16px; font-size: 14px; }
+  #plugin-waitlist-btn { padding: 0 16px 0 15px; gap: 7px; font-size: 14px; }
   .tempo-readout { min-width: 0; font-size: 20px; padding: 0 8px; }
   .tempo-pop { right: 8px; width: calc(100% - 16px); }
   .tempo-pop .tempo-slider { height: 44px; }
@@ -458,6 +460,10 @@ h1, h2 { font-family: var(--md-ref-typeface-brand); margin: 0; font-weight: 500;
   /* Long lanes wrap into two rows on phones (--cols-m). */
   .lane .steps { grid-template-columns: repeat(var(--cols-m, var(--cols, 8)), minmax(0, 1fr)); }
   .step { height: 44px; }
+}
+@media (max-width: 380px) {
+  #plugin-waitlist-btn { padding: 0 12px; gap: 6px; font-size: 13px; }
+  .ableton-logo { width: 26px; height: 12px; }
 }
 
 /* Multi-instrument lanes are hidden while the row is collapsed to
