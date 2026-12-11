@@ -1491,6 +1491,21 @@ html[data-theme="dark"] .popmap-zoom-reset:hover {
   color: var(--md-sys-color-on-surface);
 }
 
+.sangha-stat-num.is-muted {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.sangha-stat-sub {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--md-sys-color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.sangha-stat-sub:empty {
+  display: none;
+}
+
 .sangha-subscribers-col {
   display: flex;
   flex-direction: column;

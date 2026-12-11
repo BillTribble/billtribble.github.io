@@ -25,7 +25,7 @@
       if (dark) document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261130c">
+  <link rel="stylesheet" href="./styles.css?v=20261211a">
 </head>
 <body>
   <div class="app-shell">
@@ -478,6 +478,16 @@
                   <span class="kpi-label" id="sangha-kpi-window-label">Last 7 days</span>
                   <div class="sangha-stat-num" id="sangha-kpi-window">0</div>
                 </div>
+                <div class="sangha-stat-tile">
+                  <span class="kpi-label" id="sangha-kpi-clicks-label">Waitlist clicks</span>
+                  <div class="sangha-stat-num" id="sangha-kpi-clicks">0</div>
+                  <span class="sangha-stat-sub" id="sangha-kpi-clicks-sub"></span>
+                </div>
+                <div class="sangha-stat-tile">
+                  <span class="kpi-label" id="sangha-kpi-conv-label">Conversion rate</span>
+                  <div class="sangha-stat-num is-muted" id="sangha-kpi-conv">—</div>
+                  <span class="sangha-stat-sub" id="sangha-kpi-conv-sub"></span>
+                </div>
               </div>
               <div class="hotlist-subhead">
                 <span class="kpi-label">Platform breakdown</span>
@@ -535,6 +545,16 @@
                 <div class="sangha-stat-tile">
                   <span class="kpi-label" id="ge-kpi-window-label">Last 7 days</span>
                   <div class="sangha-stat-num" id="ge-kpi-window">0</div>
+                </div>
+                <div class="sangha-stat-tile">
+                  <span class="kpi-label" id="ge-kpi-clicks-label">Ableton clicks</span>
+                  <div class="sangha-stat-num" id="ge-kpi-clicks">0</div>
+                  <span class="sangha-stat-sub" id="ge-kpi-clicks-sub"></span>
+                </div>
+                <div class="sangha-stat-tile">
+                  <span class="kpi-label" id="ge-kpi-conv-label">Conversion rate</span>
+                  <div class="sangha-stat-num is-muted" id="ge-kpi-conv">—</div>
+                  <span class="sangha-stat-sub" id="ge-kpi-conv-sub"></span>
                 </div>
               </div>
             </div>
@@ -649,6 +669,6 @@
 
   <div class="runtime-error-toast" id="runtime-error-toast" role="status" hidden></div>
 
-  <script src="./app.js?v=20261209a"></script>
+  <script src="./app.js?v=20261211a"></script>
 </body>
 </html>

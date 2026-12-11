@@ -317,28 +317,29 @@ def main() -> int:
                 if isinstance(sw_parsed, dict) and sw_parsed.get("ok"):
                     is_auth = bool(sw_parsed.get("authenticated"))
                     by_range: dict[str, dict] = {}
-                    if not is_auth:
-                        for wl_range in ("today", "7d", "30d", "90d"):
-                            try:
-                                r_req = urllib.request.Request(
-                                    f"{music_map_api}/api/sangha-waitlist?range={wl_range}&audience={aud_key}",
-                                    method="GET",
-                                    headers={
-                                        "Accept": "application/json",
-                                        "User-Agent": "billtribble-stats-snapshot/1.0",
-                                    },
-                                )
-                                with urllib.request.urlopen(r_req, timeout=10) as r_resp:
-                                    r_parsed = json.loads(r_resp.read().decode("utf-8"))
-                                if isinstance(r_parsed, dict) and r_parsed.get("ok"):
-                                    by_range[wl_range] = {
-                                        "window_count": int(r_parsed.get("window_count") or 0),
-                                        "window_by_platform": normalize_sangha_platform_counts(
-                                            r_parsed.get("window_by_platform")
-                                        ),
-                                    }
-                            except Exception:
-                                pass
+                    for wl_range in ("today", "7d", "30d", "90d"):
+                        try:
+                            r_req = urllib.request.Request(
+                                f"{music_map_api}/api/sangha-waitlist?range={wl_range}&audience={aud_key}",
+                                method="GET",
+                                headers={
+                                    "Accept": "application/json",
+                                    "User-Agent": "billtribble-stats-snapshot/1.0",
+                                },
+                            )
+                            with urllib.request.urlopen(r_req, timeout=10) as r_resp:
+                                r_parsed = json.loads(r_resp.read().decode("utf-8"))
+                            if isinstance(r_parsed, dict) and r_parsed.get("ok"):
+                                by_range[wl_range] = {
+                                    "window_count": int(r_parsed.get("window_count") or 0),
+                                    "clicks_window": int(r_parsed.get("clicks_window") or 0),
+                                    "window_conversion_rate": r_parsed.get("window_conversion_rate"),
+                                    "window_by_platform": normalize_sangha_platform_counts(
+                                        r_parsed.get("window_by_platform")
+                                    ),
+                                }
+                        except Exception:
+                            pass
                     normalized_wl = {
                         "ok": True,
                         "authenticated": is_auth,
@@ -346,6 +347,10 @@ def main() -> int:
                         "range": "all",
                         "total": int(sw_parsed.get("total") or 0),
                         "window_count": int(sw_parsed.get("window_count") or 0),
+                        "clicks_total": int(sw_parsed.get("clicks_total") or 0),
+                        "clicks_window": int(sw_parsed.get("clicks_window") or 0),
+                        "conversion_rate": sw_parsed.get("conversion_rate"),
+                        "window_conversion_rate": sw_parsed.get("window_conversion_rate"),
                         "by_platform": normalize_sangha_platform_counts(sw_parsed.get("by_platform")),
                         "window_by_platform": normalize_sangha_platform_counts(
                             sw_parsed.get("window_by_platform")
@@ -377,25 +382,26 @@ def main() -> int:
                 if isinstance(ge_parsed, dict) and ge_parsed.get("ok"):
                     is_auth = bool(ge_parsed.get("authenticated"))
                     by_range: dict[str, dict] = {}
-                    if not is_auth:
-                        for wl_range in ("today", "7d", "30d", "90d"):
-                            try:
-                                r_req = urllib.request.Request(
-                                    f"{music_map_api}/api/groove-explorer-waitlist?range={wl_range}&audience={aud_key}",
-                                    method="GET",
-                                    headers={
-                                        "Accept": "application/json",
-                                        "User-Agent": "billtribble-stats-snapshot/1.0",
-                                    },
-                                )
-                                with urllib.request.urlopen(r_req, timeout=10) as r_resp:
-                                    r_parsed = json.loads(r_resp.read().decode("utf-8"))
-                                if isinstance(r_parsed, dict) and r_parsed.get("ok"):
-                                    by_range[wl_range] = {
-                                        "window_count": int(r_parsed.get("window_count") or 0),
-                                    }
-                            except Exception:
-                                pass
+                    for wl_range in ("today", "7d", "30d", "90d"):
+                        try:
+                            r_req = urllib.request.Request(
+                                f"{music_map_api}/api/groove-explorer-waitlist?range={wl_range}&audience={aud_key}",
+                                method="GET",
+                                headers={
+                                    "Accept": "application/json",
+                                    "User-Agent": "billtribble-stats-snapshot/1.0",
+                                },
+                            )
+                            with urllib.request.urlopen(r_req, timeout=10) as r_resp:
+                                r_parsed = json.loads(r_resp.read().decode("utf-8"))
+                            if isinstance(r_parsed, dict) and r_parsed.get("ok"):
+                                by_range[wl_range] = {
+                                    "window_count": int(r_parsed.get("window_count") or 0),
+                                    "clicks_window": int(r_parsed.get("clicks_window") or 0),
+                                    "window_conversion_rate": r_parsed.get("window_conversion_rate"),
+                                }
+                        except Exception:
+                            pass
                     raw_ge_signups = ge_parsed.get("signups") if is_auth and isinstance(ge_parsed.get("signups"), list) else []
                     norm_ge_signups = [
                         {
@@ -417,6 +423,10 @@ def main() -> int:
                         "range": "all",
                         "total": int(ge_parsed.get("total") or 0),
                         "window_count": int(ge_parsed.get("window_count") or 0),
+                        "clicks_total": int(ge_parsed.get("clicks_total") or 0),
+                        "clicks_window": int(ge_parsed.get("clicks_window") or 0),
+                        "conversion_rate": ge_parsed.get("conversion_rate"),
+                        "window_conversion_rate": ge_parsed.get("window_conversion_rate"),
                         "signups": norm_ge_signups,
                         "by_range": by_range,
                     }

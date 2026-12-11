@@ -999,6 +999,37 @@
       waitlistFeedback.textContent = DEFAULT_WAITLIST_HINT;
       waitlistFeedback.classList.remove('is-error');
     };
+    const isBotClient = () => {
+      if (window.__BT_ALLOW_TEST_CLICKS__ === true) return false;
+      if (typeof navigator !== 'undefined' && navigator.webdriver) return true;
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+      return /HeadlessChrome|PhantomJS|Playwright|Puppeteer|Selenium|Googlebot|bingbot|Baiduspider|YandexBot|DuckDuckBot|Slurp|AhrefsBot|SemrushBot|MJ12bot|DotBot|PetalBot|Bytespider|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|TelegramBot|Applebot|ia_archiver/i.test(ua);
+    };
+    const trackWaitlistClick = (buttonId) => {
+      try {
+        if (isBotClient()) return;
+        const payload = {
+          product: 'groove_explorer',
+          button_id: buttonId || 'plugin-waitlist-btn',
+          session_id: getOrCreateVisitorSeed(),
+          is_owner: isOwnerDevice(),
+        };
+        if (window.__BT_ALLOW_TEST_CLICKS__ === true) payload.allow_test_bot = true;
+        const endpoint = getEventsApiBase() + '/api/waitlist-click';
+        const bodyStr = JSON.stringify(payload);
+        let sent = false;
+        if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          try { sent = navigator.sendBeacon(endpoint, bodyStr); } catch (_) { sent = false; }
+        }
+        if (!sent && typeof fetch === 'function') {
+          fetch(endpoint, {
+            method: 'POST', mode: 'cors', credentials: 'omit', keepalive: true,
+            headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+            body: bodyStr,
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    };
     const openWaitlistDialog = () => {
       if (!waitlistDialog) return;
       if (!tempoPop.hidden) setTempoPop(false);
@@ -1016,7 +1047,10 @@
       if (waitlistBtn) waitlistBtn.focus();
     };
     if (waitlistBtn && waitlistDialog) {
-      waitlistBtn.addEventListener('click', openWaitlistDialog);
+      waitlistBtn.addEventListener('click', () => {
+        trackWaitlistClick('plugin-waitlist-btn');
+        openWaitlistDialog();
+      });
       waitlistClose.addEventListener('click', closeWaitlistDialog);
       waitlistCancel.addEventListener('click', closeWaitlistDialog);
       waitlistDone.addEventListener('click', closeWaitlistDialog);

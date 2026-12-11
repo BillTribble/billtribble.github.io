@@ -4102,9 +4102,44 @@
     return list;
   }
 
+  function formatWaitlistConversion(signups, clicks, apiRate) {
+    var s = Math.max(0, Number(signups || 0));
+    var c = Math.max(0, Number(clicks || 0));
+    if (!Number.isFinite(c) || c <= 0) {
+      return {
+        text: "—",
+        muted: true,
+        subText: "No clicks yet",
+        title: ""
+      };
+    }
+    var rate =
+      typeof apiRate === "number" && Number.isFinite(apiRate)
+        ? apiRate
+        : Math.round((s / c) * 1000) / 10;
+    var formatted =
+      Math.abs(rate - Math.round(rate)) < 0.05
+        ? Math.round(rate) + "%"
+        : rate.toFixed(1) + "%";
+    var title =
+      s > c
+        ? s.toLocaleString() + " signups ÷ " + c.toLocaleString() + " tracked clicks (includes signups before click tracking or direct form visits)"
+        : s.toLocaleString() + " signups ÷ " + c.toLocaleString() + " button clicks";
+    return {
+      text: formatted,
+      muted: false,
+      subText: s.toLocaleString() + " of " + c.toLocaleString(),
+      title: title
+    };
+  }
+
   function clearSanghaWaitlistDom() {
     var totalEl = document.getElementById("sangha-kpi-total");
     var winEl = document.getElementById("sangha-kpi-window");
+    var clicksEl = document.getElementById("sangha-kpi-clicks");
+    var clicksSubEl = document.getElementById("sangha-kpi-clicks-sub");
+    var convEl = document.getElementById("sangha-kpi-conv");
+    var convSubEl = document.getElementById("sangha-kpi-conv-sub");
     var sumEl = document.getElementById("sangha-waitlist-summary");
     var countEl = document.getElementById("sangha-subscribers-count");
     var platEl = document.getElementById("sangha-platform-list");
@@ -4113,6 +4148,14 @@
     var csvBtn = document.getElementById("sangha-export-csv-btn");
     if (totalEl) totalEl.textContent = "0";
     if (winEl) winEl.textContent = "0";
+    if (clicksEl) clicksEl.textContent = "0";
+    if (clicksSubEl) clicksSubEl.textContent = "";
+    if (convEl) {
+      convEl.textContent = "—";
+      convEl.classList.add("is-muted");
+      convEl.removeAttribute("title");
+    }
+    if (convSubEl) convSubEl.textContent = "";
     if (sumEl) sumEl.textContent = "";
     if (countEl) countEl.textContent = "";
     if (platEl) {
@@ -4142,12 +4185,27 @@
     var winInfo = computeRangeWindow(state.range);
     var total = Math.max(0, Number((payload && payload.total) || 0));
     var winCount = Math.max(0, Number((payload && payload.window_count) || 0));
+    var clicksTotal = Math.max(0, Number((payload && payload.clicks_total) || 0));
+    var clicksWin = Math.max(0, Number((payload && payload.clicks_window) || 0));
     var isWindowScope = state.sanghaScope === "window";
+    var shortRange = state.range === "today" ? "Today" : state.range;
+    var activeClicks = isWindowScope ? clicksWin : clicksTotal;
+    var activeSignupsForConv = isWindowScope ? winCount : total;
+    var activeApiRate = isWindowScope
+      ? (payload && payload.window_conversion_rate)
+      : (payload && payload.conversion_rate);
+    var conv = formatWaitlistConversion(activeSignupsForConv, activeClicks, activeApiRate);
 
     var totalLabelEl = document.getElementById("sangha-kpi-total-label");
     var totalEl = document.getElementById("sangha-kpi-total");
     var winLabelEl = document.getElementById("sangha-kpi-window-label");
     var winEl = document.getElementById("sangha-kpi-window");
+    var clicksLabelEl = document.getElementById("sangha-kpi-clicks-label");
+    var clicksEl = document.getElementById("sangha-kpi-clicks");
+    var clicksSubEl = document.getElementById("sangha-kpi-clicks-sub");
+    var convLabelEl = document.getElementById("sangha-kpi-conv-label");
+    var convEl = document.getElementById("sangha-kpi-conv");
+    var convSubEl = document.getElementById("sangha-kpi-conv-sub");
     var sumEl = document.getElementById("sangha-waitlist-summary");
     var platScopeEl = document.getElementById("sangha-platform-scope-label");
     var platListEl = document.getElementById("sangha-platform-list");
@@ -4163,14 +4221,47 @@
     if (totalEl) totalEl.textContent = total.toLocaleString();
     if (winLabelEl) winLabelEl.textContent = winInfo.label;
     if (winEl) winEl.textContent = winCount.toLocaleString();
+    if (clicksLabelEl) {
+      clicksLabelEl.textContent = isWindowScope && state.range !== "all"
+        ? "Waitlist clicks (" + shortRange + ")"
+        : "Waitlist clicks";
+    }
+    if (clicksEl) clicksEl.textContent = activeClicks.toLocaleString();
+    if (clicksSubEl) {
+      if (state.range === "all") {
+        clicksSubEl.textContent = "";
+      } else if (isWindowScope) {
+        clicksSubEl.textContent = clicksTotal.toLocaleString() + " all time";
+      } else {
+        clicksSubEl.textContent = clicksWin.toLocaleString() + " in " + winInfo.label.toLowerCase();
+      }
+    }
+    if (convLabelEl) {
+      convLabelEl.textContent = isWindowScope && state.range !== "all"
+        ? "Conversion (" + shortRange + ")"
+        : "Conversion rate";
+    }
+    if (convEl) {
+      convEl.textContent = conv.text;
+      convEl.classList.toggle("is-muted", conv.muted);
+      if (conv.title) convEl.setAttribute("title", conv.title);
+      else convEl.removeAttribute("title");
+    }
+    if (convSubEl) convSubEl.textContent = conv.subText;
     if (sumEl) {
+      var clicksSummary =
+        activeClicks.toLocaleString() +
+        (activeClicks === 1 ? " click" : " clicks") +
+        (conv.muted ? "" : " (" + conv.text + ")");
       sumEl.textContent =
         total.toLocaleString() +
         (total === 1 ? " signup" : " signups") +
         " · +" +
         winCount.toLocaleString() +
         " in " +
-        winInfo.label.toLowerCase();
+        winInfo.label.toLowerCase() +
+        " · " +
+        clicksSummary;
     }
     if (platScopeEl) {
       platScopeEl.textContent = isWindowScope ? winInfo.label : "All time";
@@ -4370,13 +4461,30 @@
                 : Number(snapWl.window_count != null ? snapWl.window_count : (snapWl.total || 0));
               winByPlat = (rangeEntry && rangeEntry.window_by_platform) || snapWl.window_by_platform || snapWl.by_platform || {};
             }
+            var snapRangeEntry = snapWl.by_range && snapWl.by_range[reqRange];
+            var snapClicksTotal = Math.max(0, Number(snapWl.clicks_total || 0));
+            var snapClicksWin = Math.max(
+              0,
+              Number(
+                reqRange === "all"
+                  ? snapClicksTotal
+                  : (snapRangeEntry && snapRangeEntry.clicks_window != null
+                      ? snapRangeEntry.clicks_window
+                      : (snapWl.clicks_window != null ? snapWl.clicks_window : 0))
+              )
+            );
+            var snapTotalNum = Number(snapWl.total != null ? snapWl.total : mappedSignups.length);
             var snapBuilt = {
               ok: true,
               authenticated: snapAuth,
               audience: reqAudience,
               range: reqRange,
-              total: Number(snapWl.total != null ? snapWl.total : mappedSignups.length),
+              total: snapTotalNum,
               window_count: winCnt,
+              clicks_total: snapClicksTotal,
+              clicks_window: snapClicksWin,
+              conversion_rate: snapClicksTotal > 0 ? Math.round((snapTotalNum / snapClicksTotal) * 1000) / 10 : null,
+              window_conversion_rate: snapClicksWin > 0 ? Math.round((winCnt / snapClicksWin) * 1000) / 10 : null,
               by_platform: snapWl.by_platform || {},
               window_by_platform: winByPlat,
               signups: mappedSignups
@@ -4394,6 +4502,10 @@
           range: reqRange,
           total: 0,
           window_count: 0,
+          clicks_total: 0,
+          clicks_window: 0,
+          conversion_rate: null,
+          window_conversion_rate: null,
           by_platform: {},
           window_by_platform: {},
           signups: []
@@ -4548,6 +4660,10 @@
   function clearGeWaitlistDom() {
     var totalEl = document.getElementById("ge-kpi-total");
     var winEl = document.getElementById("ge-kpi-window");
+    var clicksEl = document.getElementById("ge-kpi-clicks");
+    var clicksSubEl = document.getElementById("ge-kpi-clicks-sub");
+    var convEl = document.getElementById("ge-kpi-conv");
+    var convSubEl = document.getElementById("ge-kpi-conv-sub");
     var sumEl = document.getElementById("ge-waitlist-summary");
     var countEl = document.getElementById("ge-subscribers-count");
     var listEl = document.getElementById("ge-subscribers-list");
@@ -4555,6 +4671,14 @@
     var csvBtn = document.getElementById("ge-export-csv-btn");
     if (totalEl) totalEl.textContent = "0";
     if (winEl) winEl.textContent = "0";
+    if (clicksEl) clicksEl.textContent = "0";
+    if (clicksSubEl) clicksSubEl.textContent = "";
+    if (convEl) {
+      convEl.textContent = "—";
+      convEl.classList.add("is-muted");
+      convEl.removeAttribute("title");
+    }
+    if (convSubEl) convSubEl.textContent = "";
     if (sumEl) sumEl.textContent = "";
     if (countEl) countEl.textContent = "";
     if (listEl) {
@@ -4581,12 +4705,27 @@
     var winInfo = computeRangeWindow(state.range);
     var total = Math.max(0, Number((payload && payload.total) || 0));
     var winCount = Math.max(0, Number((payload && payload.window_count) || 0));
+    var clicksTotal = Math.max(0, Number((payload && payload.clicks_total) || 0));
+    var clicksWin = Math.max(0, Number((payload && payload.clicks_window) || 0));
     var isWindowScope = state.geScope === "window";
+    var shortRange = state.range === "today" ? "Today" : state.range;
+    var activeClicks = isWindowScope ? clicksWin : clicksTotal;
+    var activeSignupsForConv = isWindowScope ? winCount : total;
+    var activeApiRate = isWindowScope
+      ? (payload && payload.window_conversion_rate)
+      : (payload && payload.conversion_rate);
+    var conv = formatWaitlistConversion(activeSignupsForConv, activeClicks, activeApiRate);
 
     var totalLabelEl = document.getElementById("ge-kpi-total-label");
     var totalEl = document.getElementById("ge-kpi-total");
     var winLabelEl = document.getElementById("ge-kpi-window-label");
     var winEl = document.getElementById("ge-kpi-window");
+    var clicksLabelEl = document.getElementById("ge-kpi-clicks-label");
+    var clicksEl = document.getElementById("ge-kpi-clicks");
+    var clicksSubEl = document.getElementById("ge-kpi-clicks-sub");
+    var convLabelEl = document.getElementById("ge-kpi-conv-label");
+    var convEl = document.getElementById("ge-kpi-conv");
+    var convSubEl = document.getElementById("ge-kpi-conv-sub");
     var sumEl = document.getElementById("ge-waitlist-summary");
     var subHeadingEl = document.getElementById("ge-subscribers-heading");
     var subCountEl = document.getElementById("ge-subscribers-count");
@@ -4600,14 +4739,47 @@
     if (totalEl) totalEl.textContent = total.toLocaleString();
     if (winLabelEl) winLabelEl.textContent = winInfo.label;
     if (winEl) winEl.textContent = winCount.toLocaleString();
+    if (clicksLabelEl) {
+      clicksLabelEl.textContent = isWindowScope && state.range !== "all"
+        ? "Ableton clicks (" + shortRange + ")"
+        : "Ableton clicks";
+    }
+    if (clicksEl) clicksEl.textContent = activeClicks.toLocaleString();
+    if (clicksSubEl) {
+      if (state.range === "all") {
+        clicksSubEl.textContent = "";
+      } else if (isWindowScope) {
+        clicksSubEl.textContent = clicksTotal.toLocaleString() + " all time";
+      } else {
+        clicksSubEl.textContent = clicksWin.toLocaleString() + " in " + winInfo.label.toLowerCase();
+      }
+    }
+    if (convLabelEl) {
+      convLabelEl.textContent = isWindowScope && state.range !== "all"
+        ? "Conversion (" + shortRange + ")"
+        : "Conversion rate";
+    }
+    if (convEl) {
+      convEl.textContent = conv.text;
+      convEl.classList.toggle("is-muted", conv.muted);
+      if (conv.title) convEl.setAttribute("title", conv.title);
+      else convEl.removeAttribute("title");
+    }
+    if (convSubEl) convSubEl.textContent = conv.subText;
     if (sumEl) {
+      var clicksSummary =
+        activeClicks.toLocaleString() +
+        (activeClicks === 1 ? " click" : " clicks") +
+        (conv.muted ? "" : " (" + conv.text + ")");
       sumEl.textContent =
         total.toLocaleString() +
         (total === 1 ? " signup" : " signups") +
         " · +" +
         winCount.toLocaleString() +
         " in " +
-        winInfo.label.toLowerCase();
+        winInfo.label.toLowerCase() +
+        " · " +
+        clicksSummary;
     }
 
     var activeSignups = getFilteredGeSignups(payload);
@@ -4756,13 +4928,30 @@
                     ? snapWl.by_range[reqRange].window_count
                     : (snapWl.window_count != null ? snapWl.window_count : (snapWl.total || 0))
                 );
+            var snapRangeEntry = snapWl.by_range && snapWl.by_range[reqRange];
+            var snapClicksTotal = Math.max(0, Number(snapWl.clicks_total || 0));
+            var snapClicksWin = Math.max(
+              0,
+              Number(
+                reqRange === "all"
+                  ? snapClicksTotal
+                  : (snapRangeEntry && snapRangeEntry.clicks_window != null
+                      ? snapRangeEntry.clicks_window
+                      : (snapWl.clicks_window != null ? snapWl.clicks_window : 0))
+              )
+            );
+            var snapTotalNum = Number(snapWl.total != null ? snapWl.total : mappedSignups.length);
             var snapBuilt = {
               ok: true,
               authenticated: snapAuth,
               audience: reqAudience,
               range: reqRange,
-              total: Number(snapWl.total != null ? snapWl.total : mappedSignups.length),
+              total: snapTotalNum,
               window_count: winCnt,
+              clicks_total: snapClicksTotal,
+              clicks_window: snapClicksWin,
+              conversion_rate: snapClicksTotal > 0 ? Math.round((snapTotalNum / snapClicksTotal) * 1000) / 10 : null,
+              window_conversion_rate: snapClicksWin > 0 ? Math.round((winCnt / snapClicksWin) * 1000) / 10 : null,
               signups: mappedSignups
             };
             if (reqEpoch === cacheEpoch) {
@@ -4778,6 +4967,10 @@
           range: reqRange,
           total: 0,
           window_count: 0,
+          clicks_total: 0,
+          clicks_window: 0,
+          conversion_rate: null,
+          window_conversion_rate: null,
           signups: []
         };
         if (reqEpoch === cacheEpoch) {
